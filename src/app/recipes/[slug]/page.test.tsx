@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { INSTAGRAM_URL } from "@/lib/social";
 import { fakeSignedUrl, makeFakeClient, newFakeDb, type FakeDb } from "@/test/fake-supabase-rls";
 import * as pageModule from "./page";
@@ -104,6 +104,9 @@ describe("outside recipe page", () => {
     expect(screen.getByRole("heading", { level: 1 })).toHaveTextContent("Nani's Dal Tadka");
     expect(screen.getByText(/From @nani\.cooks['’]s reel/)).toBeInTheDocument();
     expect(screen.queryByText(/from Shef['’]s kitchen/i)).toBeNull();
+    // CHANGED IN TASK 4 CI: embeds are click-to-load, so press play before checking the iframe.
+    expect(document.querySelector("iframe")).toBeNull();
+    fireEvent.click(screen.getByRole("button", { name: "Play the Instagram reel: Nani's Dal Tadka" }));
     const embed = document.querySelector("iframe[src*='instagram.com']");
     expect(embed).not.toBeNull();
     expect(embed!.getAttribute("src")).toBe("https://www.instagram.com/reel/ABC123/embed");

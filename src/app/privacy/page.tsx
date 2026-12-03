@@ -65,8 +65,13 @@ export default function PrivacyPage() {
 
       <LegalSection title="Cookies">
         <p>
-          The analytics are cookieless, so there is no cookie banner. The only cookies on this site are for
-          signing in, to keep you signed in.
+          The analytics are cookieless, so there is no cookie banner. The only cookies I set are for signing
+          in, to keep you signed in.
+        </p>
+        <p>
+          Some recipes show my Instagram reels and YouTube videos, but nothing loads from Instagram or YouTube
+          until you press play. When you play an embedded reel or video, it loads content from Instagram or
+          YouTube, which may set their own cookies.
         </p>
       </LegalSection>
 
