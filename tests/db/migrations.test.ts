@@ -165,3 +165,47 @@ describe("migrations", () => {
     for (const r of rows) expect({ table: r.relname, rls: r.relrowsecurity }).toEqual({ table: r.relname, rls: true });
   });
 });
+
+/* ---------- Task 4 slice A (appended; the tests above are unchanged) ---------- */
+
+// Task 3 migrations are frozen too (task 4 adds new files only).
+const TASK_3_SHA256: Record<string, string> = {
+  "20261119000001_remix_usage.sql": "f40e8a38b82fdb67382472955ba033ee55a484281f79d7622ec512b883dd891c",
+  "20261119000002_bans.sql": "fb29d18abf1be01c9b808d8f20101f602d085a940f264a0d108bf239bdd7b15f",
+  "20261119000003_remixes_rules.sql": "f471fac45125758cb5734769704a14db00bb3f37981e7e33e468d74b0ba2826f",
+  "20261119000004_likes_rules.sql": "41c69cb2aa5cfa73cfa936de79347fbafa177a5e4cf978ba32127dd95652ab70",
+  "20261119000005_remix_photos_storage.sql": "3c7dd78488b8598d6bab53665efd899cf2f853197946671f6d5899ebb85ec864",
+  "20261119000006_challenges_rules.sql": "c9fc10e87b743d5063cab0f3f6ee7a93c1bc81f0b18219778e19f3d66a97b81a",
+  "20261119000007_remix_reports.sql": "22a138f31553e8d6d0c2194908ae284e276060be4253e981955a5a10c03199f9",
+  "20261119000008_moderation_functions.sql": "7779285d923ce535395614c560d34974ef833c656e01136b8cff5a6ab163cf2e",
+};
+
+const TASK_4_A_FILE = "20261203000001_account_data.sql";
+
+describe("migrations (task 4)", () => {
+  it("task 3 migrations are unchanged (append-only)", () => {
+    for (const [file, sha] of Object.entries(TASK_3_SHA256)) {
+      const actual = createHash("sha256").update(readFileSync(join(MIGRATIONS_DIR, file))).digest("hex");
+      expect({ file, sha256: actual }).toEqual({ file, sha256: sha });
+    }
+    // task 3 files come straight after task 2, in order
+    expect(migrationFiles().slice(11, 19)).toEqual(Object.keys(TASK_3_SHA256));
+  });
+
+  it("task 4 migrations apply in order after 20261119000008", async () => {
+    const files = migrationFiles();
+    expect(files).toContain(TASK_4_A_FILE);
+    expect(files.indexOf(TASK_4_A_FILE)).toBeGreaterThan(files.indexOf("20261119000008_moderation_functions.sql"));
+
+    // a project at the end of task 3 upgrades cleanly
+    const db = await createDb({ until: "20261203000001" });
+    const fn = `select to_regprocedure('public.export_my_data()')::text as f`;
+    expect((await db.query(fn)).rows).toEqual([{ f: null }]);
+    await expect(applyMigrationsFrom(db, "20261203000001")).resolves.toBeUndefined();
+    expect((await db.query(fn)).rows).toEqual([{ f: "export_my_data()" }]);
+    expect(
+      (await db.query(`select to_regprocedure('public.prepare_account_deletion()')::text as f`)).rows,
+    ).toEqual([{ f: "prepare_account_deletion()" }]);
+    await db.close();
+  });
+});

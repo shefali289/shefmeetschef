@@ -10,3 +10,14 @@ export function shareImage(
   const thumb = recipe.youtube_url ? youtubeThumbnailUrl(recipe.youtube_url) : null;
   return thumb ?? `${siteUrl.replace(/\/+$/, "")}/og-default.png`;
 }
+
+const PUBLIC_RECIPE_IMAGE = /^https:\/\/[a-z0-9-]+\.supabase\.co\/storage\/v1\/object\/public\/recipe-images\//;
+
+/**
+ * True for a public Supabase recipe-images URL, recognised by its shape (the page may render
+ * without Supabase env vars). Only these send CORS headers, so only these may be requested with
+ * crossOrigin="anonymous"; Instagram and YouTube thumbnails would break.
+ */
+export function isPublicRecipeImage(url: string): boolean {
+  return PUBLIC_RECIPE_IMAGE.test(url);
+}

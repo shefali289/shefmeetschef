@@ -284,7 +284,8 @@ Service worker rules (`public/sw.js`, versioned cache names):
     `/recipes/*/remix`;
   - `/recipes/reel-*` (outside recipes);
   - any request with an `RSC` header or an `_rsc` query;
-  - any non-200 response, or any opaque response other than public recipe images;
+  - any non-200 response, or any opaque response (public recipe images are cached only as CORS 200
+    responses);
   - any cross-origin request, except `https://*.supabase.co/storage/v1/object/public/recipe-images/*`;
   - any URL containing `/object/sign/` or a `token=` query.
 - Messages: `cache-recipe` (validated slug) and `clear-private` (delete every cache).
@@ -361,7 +362,7 @@ Acceptance criteria and tests:
   breadcrumbs"; "strips query strings from fetch, xhr and navigation URLs"; "replaces /recipes/reel-<slug>
   with /recipes/reel-[private] in URLs and transaction names".
 - [ ] Sentry setup. `src/lib/monitoring/sentry-options.test.ts`: "serverOptions and browserOptions are
-  null without their DSN, so Sentry never starts"; "sendDefaultPii false, tracesSampleRate 0, no Replay";
+  null without their DSN, so Sentry never starts"; "sendDefaultPii false, no tracing (tracesSampleRate unset), no Replay";
   "beforeSend and beforeBreadcrumb are the scrubbers"; "environment comes from CONTEXT on Netlify".
   `src/next-config.sentry.test.ts`: "withSentryConfig is applied with telemetry off and source map
   upload off without SENTRY_AUTH_TOKEN".
@@ -703,3 +704,36 @@ lists instead.
     Default: refuse, with a "please try again in a minute" message. Google sign-in still works.
 16. **Backups:** are 30 days of encrypted database backups enough, knowing photos are not included?
     Default: yes for launch; photo backups come with the move to R2.
+
+## As built
+
+All five slices went through tester, implementer and reviewer; every blocking finding was sent back
+as a failing test and fixed. Differences from the plan above:
+
+- **Migrations:** `20261203000001_account_data`, `000003_instagram_token_and_jobs`,
+  `000004_orphan_photos`, `000005_export_remix_ids` (export includes each remix id),
+  `000006_gemini_calls`, `000007_gemini_calls_row` (`record_gemini_call` returns
+  `(alert, day, calls)`), `000008_remix_photo_age` (a remix photo must be under 12 hours old;
+  orphan cleanup never looks at anything newer than 24 hours). `000002` is unused.
+- **Slice A:** below `sm` the header's Settings link is a 44px gear icon. Privacy and terms say
+  Shef (as admin) can see outside reels, remixes and photos. Sign-out uses `scope: "local"` and
+  always reaches `/goodbye`. A partial account deletion says so. `UUID_RE` lives in `src/lib/uuid.ts`.
+- **Slice B:** remix story headings are at most 80 characters. ShareButton preloads the story file
+  (on mount, or on pointer/focus in lists) so `navigator.share` runs straight from the tap (iOS).
+  Story routes 308 any query string to the bare path; swr is 3600 (recipes) and 60 (remixes).
+  Fonts are bundled with `outputFileTracingIncludes`. The cover image gets `crossOrigin` only for
+  public Supabase recipe-images URLs. Imported recipes with Instagram/YouTube covers get a card
+  without a photo (open question: copy covers into `recipe-images` on import).
+- **Slice C:** the shell re-precaches itself after a clear; cache writes never break a network
+  response; only CORS 200 recipe images are cached; already-cached saved recipes are not
+  re-fetched. Cached anonymous recipe HTML can contain hour-long signed remix photo URLs (the
+  same ones any visitor gets). `short_name` is "ShefChef". Bump `VERSION` in `sw.js` on changes.
+- **Slice D:** `@sentry/nextjs` is pinned to v10 (v11 moved `withSentryConfig`). The browser SDK
+  loads only when `NEXT_PUBLIC_SENTRY_DSN` is set (shared JS 105 kB). No tracing. The scrubber also
+  cleans `contexts` and `extra`. Turnstile keeps its token in state (a re-render used to wipe it),
+  and the hostname check is strict (see README for deploy previews). Email sign-in now goes
+  through a server action. No `global-error.tsx` yet (follow-up).
+- **Slice E:** cron routes share `src/lib/cron/route.ts`. The daily workflow still runs cleanup when
+  the import fails, then fails. Backups dump only `public`, `auth` and `storage`; actions are pinned
+  to SHAs. The restore loads data in one transaction with `ON_ERROR_STOP`. `/admin` shows job
+  status, "did not finish" and token refresh failures.

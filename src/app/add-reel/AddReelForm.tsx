@@ -1,5 +1,6 @@
 "use client";
 import { useActionState, useId, useState } from "react";
+import TurnstileField from "@/components/turnstile/TurnstileField";
 import { FREE_LIMITS, limitReachedText, reelsLeftText } from "@/lib/limits";
 import { CAPTION_MAX_LENGTH, type AddReelFormState } from "@/lib/outside/types";
 
@@ -103,6 +104,8 @@ export default function AddReelForm({ remaining, limit = FREE_LIMITS.outside_ree
           {message}
         </p>
       )}
+
+      <TurnstileField action="add-reel" />
 
       <button
         type="submit"

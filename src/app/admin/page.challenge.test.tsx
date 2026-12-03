@@ -15,7 +15,7 @@ const client = {
 vi.mock("@/lib/auth/session", () => ({
   adminGate: vi.fn(async () => ({ state: "admin", user: { id: "a1", email: "shef@example.com" }, supabase: client })),
 }));
-vi.mock("./actions", () => ({ importNow: vi.fn() }));
+vi.mock("./actions", () => ({ importNow: vi.fn(), sendSentryTest: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: vi.fn(), getAll: () => [], set: vi.fn(), delete: vi.fn() })),
   headers: vi.fn(async () => new Headers()),

@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import SubmitButton from "@/components/cookbook/SubmitButton";
+import TurnstileField from "@/components/turnstile/TurnstileField";
 import { errorText, primaryButton } from "@/components/cookbook/styles";
 import { FREE_LIMITS, limitReachedText, remixesLeftText } from "@/lib/limits";
 import { CHANGES_MAX_LENGTH, takeRemixPrefill, validateChanges } from "@/lib/remix/changes";
@@ -10,6 +11,7 @@ import { preparePhoto } from "@/lib/remix/prepare-photo";
 import { REMIX_NOT_CONFIGURED } from "@/lib/remix/status";
 import type { RemixFormState } from "@/lib/remix/types";
 import { createSupabaseBrowserClient } from "@/lib/supabase/client";
+import { TURNSTILE_FIELD } from "@/lib/turnstile/actions";
 
 export interface RemixFormProps {
   slug: string;
@@ -87,6 +89,8 @@ export default function RemixForm({
   async function submit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
     if (pending) return;
+    // Read the Turnstile token now: the widget is reset for the next try once this event is done.
+    const token = new FormData(e.currentTarget).get(TURNSTILE_FIELD);
     setLocalError(null);
     setResult(null);
     const file = fileRef.current?.files?.[0];
@@ -115,6 +119,7 @@ export default function RemixForm({
       formData.set("slug", slug);
       formData.set("photo_path", path);
       formData.set("changes", text.value);
+      if (typeof token === "string") formData.set(TURNSTILE_FIELD, token);
       const res = await action(null, formData);
       const done = posted(res);
       focusLimit.current = res?.status === "limit" || (done !== null && done.remaining <= 0);
@@ -226,6 +231,7 @@ export default function RemixForm({
               {error}
             </p>
           )}
+          <TurnstileField action="remix" />
           <SubmitButton pending={pending} className={primaryButton}>
             {pending ? "Posting…" : "Post my remix"}
           </SubmitButton>

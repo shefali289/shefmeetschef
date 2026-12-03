@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { LEGAL_PAGES } from "@/lib/legal";
 import FollowButtons from "./FollowButtons";
 import { Heart } from "./Wordmark";
 
@@ -30,6 +31,17 @@ export default function SiteFooter() {
         </div>
         <FollowButtons tone="dark" />
       </div>
+      <nav aria-label="Legal" className="relative mx-auto mt-8 max-w-5xl">
+        <ul className="flex flex-wrap gap-x-6 text-sm">
+          {LEGAL_PAGES.map((p) => (
+            <li key={p.href}>
+              <Link href={p.href} className={link}>
+                {p.title}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
       <p className="relative mx-auto mt-10 max-w-5xl border-t border-cream/15 pt-6 text-sm text-cream/85">
         &copy; {year} ShefMeetsChef. Made with love in Aotearoa.
       </p>

@@ -1,6 +1,7 @@
 "use server";
 import { askShef } from "@/lib/ask-shef/ask-shef";
 import { runAsk } from "@/lib/ask-shef/run-ask";
+import { geminiFetch } from "@/lib/monitoring/gemini-usage";
 import type { AskResult } from "@/lib/ask-shef/types";
 import { getViewer } from "@/lib/auth/session";
 import { getRecipeForViewer } from "@/lib/recipes";
@@ -39,7 +40,7 @@ export async function askShefAction(_prev: AskResult | null, formData: FormData)
       // The recipe is loaded here by slug through the user's session, never sent by the browser.
       loadRecipe: (s) => getRecipeForViewer(s, supabase, viewer.user?.id ?? null),
       consume: (kind, limit) => consumeUsage(supabase, kind, limit),
-      ask: (input) => askShef(input, { apiKey, fetch }),
+      ask: (input) => askShef(input, { apiKey, fetch: geminiFetch }),
     },
   );
 }

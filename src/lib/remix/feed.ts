@@ -3,6 +3,7 @@ import "server-only";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { signRemixPhotos } from "./photos";
 import type { HiddenBy, OwnRemixCard, RemixCardData, RemixFeedPage, RemixFeedRow, RemixStatus } from "./types";
+import { UUID_RE } from "@/lib/uuid";
 
 export { statusLabel } from "./status";
 
@@ -12,7 +13,6 @@ export const REMIX_PAGE_SIZE = 24;
 /** Shown when a remix's author has no name on their profile. */
 export const ANONYMOUS_AUTHOR = "A home cook";
 
-const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** Pages past this are not worth a database call (1000 pages of 24). */
 const MAX_PAGE = 1000;
 
@@ -67,6 +67,22 @@ export async function loadRemixFeed(supabase: SupabaseClient, options: FeedOptio
   const rows = (data as RemixFeedRow[]).slice(0, size);
   const urls = await signRemixPhotos(supabase, rows.map((r) => r.photo_path));
   return { cards: rows.map((r) => toCard(r, urls[r.photo_path] ?? null)), page, hasMore: data.length > size };
+}
+
+/**
+ * One approved remix by id (remix_feed p_remix_id), or null for an invalid id, a remix that is not
+ * public (pending, hidden, banned author), a feed error or a row with another id.
+ */
+export async function loadPublicRemix(supabase: SupabaseClient, id: unknown): Promise<RemixCardData | null> {
+  // remix_feed returns ids in lowercase, so /remixes/<UPPERCASE> finds the same remix.
+  const remixId = asUuid(id)?.toLowerCase();
+  if (!remixId) return null;
+  const { data, error } = await supabase.rpc("remix_feed", { p_remix_id: remixId, p_limit: 1 });
+  if (error || !Array.isArray(data)) return null;
+  const row = (data as RemixFeedRow[]).find((r) => r.id === remixId);
+  if (!row) return null;
+  const urls = await signRemixPhotos(supabase, [row.photo_path]);
+  return toCard(row, urls[row.photo_path] ?? null);
 }
 
 type OwnRow = {

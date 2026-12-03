@@ -9,6 +9,7 @@ import { FOLDERS_HEADING_ID, REELS_HEADING_ID } from "@/components/cookbook/ids"
 import MoveSave from "@/components/cookbook/MoveSave";
 import RemoveSave from "@/components/cookbook/RemoveSave";
 import Reveal from "@/components/motion/Reveal";
+import KeepOffline from "@/components/pwa/KeepOffline";
 import RecipePlaceholder from "@/components/recipe/RecipePlaceholder";
 import { getViewer } from "@/lib/auth/session";
 import { loadCookbook, type CookbookItem } from "@/lib/cookbook/cookbook";
@@ -23,6 +24,9 @@ type Props = { searchParams: Promise<{ folder?: string | string[] }> };
 const textLink =
   "inline-flex min-h-11 items-center font-bold text-copper-ink underline underline-offset-4 focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-copper";
 const panel = "rounded-[1.75rem] bg-white/80 p-5 shadow-soft ring-1 ring-cocoa/10 sm:p-6";
+
+/** How many saved recipes are kept offline (the service worker keeps 40 pages in all). */
+const OFFLINE_SAVES = 30;
 
 type Folders = { id: string; name: string }[];
 
@@ -98,9 +102,15 @@ export default async function CookbookPage({ searchParams }: Props) {
   const empty = book.all.length === 0 && book.myReels.length === 0 && book.unavailable.length === 0;
   // Only the user's own reels can be deleted from here (RLS allows nothing else).
   const reelIds = new Set(book.myReels.map((i) => i.recipe.id));
+  // Saved Shef recipes (newest first) are kept offline on this device. Outside reels are private.
+  const offlineSlugs = book.all
+    .filter((i) => i.recipe.source === "shef")
+    .slice(0, OFFLINE_SAVES)
+    .map((i) => i.recipe.slug);
 
   return (
     <main id="main" className="mx-auto max-w-5xl px-4 pt-8 pb-16">
+      <KeepOffline slugs={offlineSlugs} />
       <Intro />
       <p className="mt-3 text-lg font-semibold text-cocoa-soft">{savesUsedText(book.used, book.limit)}</p>
       <CookbookAnnouncer />

@@ -2,8 +2,10 @@ import Link from "next/link";
 import { deleteRemix } from "@/app/remixes/actions";
 import ConfirmDelete from "@/components/cookbook/ConfirmDelete";
 import RecipePlaceholder from "@/components/recipe/RecipePlaceholder";
+import ShareButton from "@/components/share/ShareButton";
 import { statusLabel } from "@/lib/remix/status";
 import type { OwnRemixCard, RemixCardData, RemixStatus } from "@/lib/remix/types";
+import { siteUrl } from "@/lib/site";
 import LikeButton from "./LikeButton";
 import ReportButton from "./ReportButton";
 
@@ -94,6 +96,19 @@ export default function RemixCard({ remix, signedIn, returnTo, ownStatus, showRe
                 signedIn={signedIn}
                 own={remix.mine === true}
                 returnTo={returnTo}
+              />
+            </div>
+          )}
+          {/* Public (approved) remixes only: pending or hidden ones 404 for everyone else. */}
+          {(!own || ownStatus === "approved") && (
+            <div className="mt-3">
+              <ShareButton
+                url={`${siteUrl()}/remixes/${remix.id}`}
+                title={alt}
+                storyUrl={`/remixes/${remix.id}/story`}
+                preload="intent"
+                // The owner's cards sit next to the page's status region (CookbookAnnouncer).
+                liveRegion={own ? "page" : "own"}
               />
             </div>
           )}

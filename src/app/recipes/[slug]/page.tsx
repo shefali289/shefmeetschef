@@ -17,6 +17,7 @@ import StepList from "@/components/recipe/StepList";
 import Reveal from "@/components/motion/Reveal";
 import RemixList from "@/components/remix/RemixList";
 import RemixThisButton from "@/components/remix/RemixThisButton";
+import ShareButton from "@/components/share/ShareButton";
 import { recipeJsonLd, serializeJsonLd } from "@/lib/jsonld";
 import { getViewer } from "@/lib/auth/session";
 import { getCurrentChallenge } from "@/lib/challenges/challenges";
@@ -28,7 +29,7 @@ import type { OwnRemixCard, RemixCardData } from "@/lib/remix/types";
 import { isDietTag } from "@/lib/taxonomy";
 import { usageRemaining } from "@/lib/usage";
 import { askShefAction } from "./actions";
-import { shareImage } from "@/lib/share-image";
+import { isPublicRecipeImage, shareImage } from "@/lib/share-image";
 import { siteUrl } from "@/lib/site";
 
 type Props = { params: Promise<{ slug: string }> };
@@ -153,7 +154,13 @@ export default async function RecipePage({ params }: Props) {
         <div className="animate-scale-in overflow-hidden rounded-[1.75rem] shadow-soft ring-4 ring-white">
           {recipe.cover_image_url ? (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={recipe.cover_image_url} alt="" className="aspect-[4/3] w-full object-cover" />
+            <img
+              src={recipe.cover_image_url}
+              alt=""
+              // Only Supabase sends CORS headers; Instagram and YouTube thumbnails would break.
+              crossOrigin={isPublicRecipeImage(recipe.cover_image_url) ? "anonymous" : undefined}
+              className="aspect-[4/3] w-full object-cover"
+            />
           ) : (
             <RecipePlaceholder className="aspect-[16/9] w-full" />
           )}
@@ -182,6 +189,16 @@ export default async function RecipePage({ params }: Props) {
           <div className="mt-5">
             <SaveButton recipeId={recipe.id} slug={recipe.slug} saved={saved} signedIn={viewer.user !== null} />
           </div>
+          {/* Shef recipes only: an outside recipe is private to its owner. */}
+          {!outside && (
+            <div className="mt-3">
+              <ShareButton
+                url={`${siteUrl()}/recipes/${recipe.slug}`}
+                title={recipe.title}
+                storyUrl={`/recipes/${recipe.slug}/story`}
+              />
+            </div>
+          )}
         </div>
       </header>
 

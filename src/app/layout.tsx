@@ -1,10 +1,13 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Caveat, Great_Vibes, Nunito } from "next/font/google";
 import { Suspense } from "react";
+import CloudflareAnalytics from "@/components/analytics/CloudflareAnalytics";
 import Header from "@/components/brand/Header";
 import SiteFooter from "@/components/brand/SiteFooter";
 import SkipLink from "@/components/brand/SkipLink";
 import HeaderAuth from "@/components/HeaderAuth";
+import ServiceWorkerRegister from "@/components/pwa/ServiceWorkerRegister";
+import { COCOA } from "@/lib/pwa/brand";
 import { siteUrl } from "@/lib/site";
 import "./globals.css";
 
@@ -33,7 +36,11 @@ export const metadata: Metadata = {
   metadataBase: new URL(siteUrl()),
   title: { default: "ShefMeetsChef", template: "%s | ShefMeetsChef" },
   description: "Indian, fusion and everyday recipes from Shef, a home cook in New Zealand.",
+  // The web app manifest is linked automatically from src/app/manifest.ts.
+  icons: { apple: "/icons/192" },
 };
+
+export const viewport: Viewport = { themeColor: COCOA };
 
 export default function RootLayout({
   children,
@@ -51,6 +58,8 @@ export default function RootLayout({
         </Header>
         <div className="flex-1">{children}</div>
         <SiteFooter />
+        <ServiceWorkerRegister />
+        <CloudflareAnalytics />
       </body>
     </html>
   );

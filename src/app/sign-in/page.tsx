@@ -1,9 +1,13 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import { safeNext } from "@/lib/auth/safe-redirect";
 import { supabaseConfig } from "@/lib/supabase/config";
 import SignInForm from "./SignInForm";
 
 export const metadata: Metadata = { title: "Sign in", robots: { index: false } };
+
+const consentLink =
+  "font-bold text-copper underline underline-offset-2 hover:text-copper-dark focus-visible:outline-3 focus-visible:outline-offset-2 focus-visible:outline-copper";
 
 export default async function SignInPage({
   searchParams,
@@ -27,6 +31,17 @@ export default async function SignInPage({
             </p>
           )}
           <SignInForm next={next} />
+          <p className="mt-6 text-sm">
+            By signing in you agree to the{" "}
+            <Link href="/terms" className={consentLink}>
+              Terms
+            </Link>{" "}
+            and{" "}
+            <Link href="/privacy" className={consentLink}>
+              Privacy policy
+            </Link>
+            , and confirm you are 16 or over.
+          </p>
         </>
       ) : (
         <p className="mt-4 rounded-lg border border-shef-navy/20 bg-white p-4">

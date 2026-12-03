@@ -1,9 +1,15 @@
 import Link from "next/link";
 import { cookies } from "next/headers";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { adminGate } from "@/lib/auth/session";
+import { nzToday } from "@/lib/challenges/dates";
+import { geminiDailyBudget } from "@/lib/monitoring/gemini-budget";
+import { geminiCountingEnabled } from "@/lib/monitoring/gemini-usage";
 import { countWaitingRemixes } from "@/lib/moderation/queue";
-import { importNow } from "./actions";
+import { importNow, sendSentryTest } from "./actions";
+import { JobStatusSection, loadJobStatus } from "./job-status";
 import { readLastImportCookie, type LastImport } from "./last-import";
+import SentryTestButton from "./SentryTestButton";
 
 interface DraftListRow {
   id: string;
@@ -77,6 +83,18 @@ function LastImportSummary({ last }: { last: LastImport | null }) {
   );
 }
 
+/** Today's (NZ) Gemini call count, read with the admin's own client (RLS), or null if it failed. */
+async function geminiCallsToday(supabase: SupabaseClient): Promise<number | null> {
+  const { data, error } = await supabase
+    .from("gemini_calls")
+    .select("calls")
+    .eq("day", nzToday())
+    .limit(1)
+    .returns<{ calls: number }[]>();
+  if (error) return null;
+  return data?.[0]?.calls ?? 0;
+}
+
 export default async function AdminPage({
   searchParams,
 }: {
@@ -85,7 +103,7 @@ export default async function AdminPage({
   const gate = await adminGate();
   if (gate.state !== "admin") return null; // the layout already shows the right message
 
-  const [{ data, error }, waiting] = await Promise.all([
+  const [{ data, error }, waiting, geminiCalls, jobStatus] = await Promise.all([
     gate.supabase
       .from("recipes")
       .select("id, title, slug, created_at, instagram_id, youtube_id")
@@ -93,6 +111,8 @@ export default async function AdminPage({
       .order("created_at", { ascending: false })
       .returns<DraftListRow[]>(),
     countWaitingRemixes(gate.supabase),
+    geminiCallsToday(gate.supabase),
+    loadJobStatus(gate.supabase),
   ]);
   const drafts = data ?? [];
   const last = readLastImportCookie(await cookies());
@@ -139,6 +159,25 @@ export default async function AdminPage({
         </form>
         <LastImportSummary last={last} />
       </section>
+
+      <section aria-labelledby="monitoring-heading" className="mt-8">
+        <h2 id="monitoring-heading" className="text-xl font-bold">
+          Monitoring
+        </h2>
+        {!geminiCountingEnabled() ? (
+          <p className="mt-3">Gemini today: counting is off (add the Supabase service role key in Netlify to count calls).</p>
+        ) : (
+          geminiCalls !== null && (
+            <p className="mt-3">
+              Gemini today: {geminiCalls} of {geminiDailyBudget()}
+            </p>
+          )
+        )}
+        <SentryTestButton action={sendSentryTest} />
+        <p className="mt-2 text-sm">Sends one test message to Sentry, when Sentry is set up, to check it works.</p>
+      </section>
+
+      <JobStatusSection status={jobStatus} />
 
       <section aria-labelledby="drafts-heading" className="mt-8">
         <h2 id="drafts-heading" className="text-xl font-bold">

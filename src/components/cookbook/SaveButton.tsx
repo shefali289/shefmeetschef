@@ -1,7 +1,8 @@
 "use client";
 import Link from "next/link";
-import { useActionState } from "react";
+import { useActionState, useEffect } from "react";
 import { toggleSave, type CookbookActionState } from "@/app/cookbook/actions";
+import { keepOffline } from "@/lib/pwa/register";
 import HeartIcon from "./HeartIcon";
 import SubmitButton from "./SubmitButton";
 import { errorText } from "./styles";
@@ -22,6 +23,11 @@ const on = "bg-copper text-white ring-2 ring-copper hover:bg-copper-dark";
 export default function SaveButton({ recipeId, slug, saved, signedIn }: SaveButtonProps) {
   const [state, formAction, pending] = useActionState<CookbookActionState, FormData>(toggleSave, { saved });
   const returnTo = `/recipes/${slug}`;
+
+  // A new save is also kept offline on this device (each action result is a new object).
+  useEffect(() => {
+    if (state.ok && state.saved) void keepOffline(slug);
+  }, [state, slug]);
 
   if (!signedIn) {
     return (
