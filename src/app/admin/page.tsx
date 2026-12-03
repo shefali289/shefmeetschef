@@ -98,7 +98,7 @@ async function geminiCallsToday(supabase: SupabaseClient): Promise<number | null
 export default async function AdminPage({
   searchParams,
 }: {
-  searchParams: Promise<{ published?: string }>;
+  searchParams: Promise<{ published?: string; cover?: string }>;
 }) {
   const gate = await adminGate();
   if (gate.state !== "admin") return null; // the layout already shows the right message
@@ -116,14 +116,16 @@ export default async function AdminPage({
   ]);
   const drafts = data ?? [];
   const last = readLastImportCookie(await cookies());
-  const { published } = await searchParams;
+  const { published, cover } = await searchParams;
 
   return (
     <main>
       <h1 className="text-3xl font-bold">Admin</h1>
       {published && (
         <p role="status" className="mt-3 rounded-lg border border-herb bg-herb-light p-3">
-          Recipe published.
+          {cover === "0"
+            ? "Published, but the cover photo could not be copied. Re-import the reel to try again."
+            : "Recipe published."}
         </p>
       )}
 

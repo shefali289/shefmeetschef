@@ -1,7 +1,7 @@
-// Pure helper: fetch and upload are injected.
+// Pure helper: fetch and upload are injected. The download itself is fetchSafeCover (cover-copy.ts).
+import { fetchSafeCover } from "./cover-copy";
 
 export const COVER_BUCKET = "recipe-images";
-export const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
 export interface CoverUpload {
   bucket: string;
@@ -18,38 +18,21 @@ export interface CopyCoverOptions {
   upload: (file: CoverUpload) => Promise<string>;
 }
 
-const EXTENSIONS: Record<string, string> = {
-  "image/jpeg": "jpg",
-  "image/png": "png",
-  "image/webp": "webp",
-};
-
 const SLUG = /^[a-z0-9]+(?:-[a-z0-9]+)*$/;
-const TIMEOUT_MS = 15_000;
 
-function isHttps(url: string): boolean {
-  try {
-    return new URL(url).protocol === "https:";
-  } catch {
-    return false;
-  }
-}
-
-/** Copies a social thumbnail into Supabase Storage. Returns the public URL, or null on any failure. */
+/**
+ * Copies a social thumbnail into Supabase Storage. Returns the public URL, or null on any failure
+ * (fetchSafeCover refuses anything but allow-listed https covers).
+ */
 export async function copyCoverToStorage(options: CopyCoverOptions): Promise<string | null> {
   const { url, slug } = options;
-  if (!SLUG.test(slug) || !isHttps(url)) return null;
+  if (!SLUG.test(slug)) return null;
+  const cover = await fetchSafeCover(url, { fetch: options.fetch });
+  if (!cover) return null;
+  // The downloaded bytes are a fresh array of exactly the body's length, so their buffer is the upload as is.
+  const body = cover.bytes.buffer as ArrayBuffer;
   try {
-    const res = await options.fetch(url, { redirect: "follow", signal: AbortSignal.timeout(TIMEOUT_MS) });
-    if (!res.ok) return null;
-    const contentType = (res.headers.get("content-type") ?? "").split(";")[0].trim().toLowerCase();
-    const ext = EXTENSIONS[contentType];
-    if (!ext) return null;
-    const declared = Number(res.headers.get("content-length") ?? "0");
-    if (declared > MAX_COVER_BYTES) return null;
-    const body = await res.arrayBuffer();
-    if (body.byteLength === 0 || body.byteLength > MAX_COVER_BYTES) return null;
-    return await options.upload({ bucket: COVER_BUCKET, path: `${slug}.${ext}`, body, contentType });
+    return await options.upload({ bucket: COVER_BUCKET, path: `${slug}.${cover.ext}`, body, contentType: cover.contentType });
   } catch {
     return null;
   }
