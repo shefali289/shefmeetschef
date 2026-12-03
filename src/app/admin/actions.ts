@@ -141,9 +141,11 @@ export async function updateDraft(_prev: DraftFormState, formData: FormData): Pr
   if (!current) return { errors: { form: "This recipe no longer exists." } };
 
   const update: Record<string, unknown> = { ...fields };
+  let coverLost = false;
   if (intent === "publish" && current.cover_image_url && !onSupabaseStorage(current.cover_image_url)) {
     // Social CDN links expire, so publish with a copy in Storage (or no cover rather than a broken one).
     update.cover_image_url = await storedCover(supabase, current.cover_image_url, current.slug);
+    coverLost = update.cover_image_url === null;
   }
 
   const { error } = await supabase.from("recipes").update(update).eq("id", id);
@@ -160,5 +162,6 @@ export async function updateDraft(_prev: DraftFormState, formData: FormData): Pr
   }
 
   revalidateRecipes();
-  redirect(intent === "publish" ? "/admin?published=1" : `/admin/recipes/${id}?saved=1`);
+  if (intent !== "publish") redirect(`/admin/recipes/${id}?saved=1`);
+  redirect(coverLost ? "/admin?published=1&cover=0" : "/admin?published=1");
 }
