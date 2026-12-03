@@ -28,7 +28,7 @@ vi.mock("@/lib/moderation/queue", () => ({
   loadModerationQueue: vi.fn(async () => ({ items: [], failed: false })),
   loadBannedUsers: vi.fn(async () => []),
 }));
-vi.mock("./actions", () => ({ importNow: vi.fn() }));
+vi.mock("./actions", () => ({ importNow: vi.fn(), sendSentryTest: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: vi.fn(), getAll: () => [], set: vi.fn(), delete: vi.fn() })),
   headers: vi.fn(async () => new Headers()),

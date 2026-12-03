@@ -69,11 +69,13 @@ describe("moderation server-only guards (task 3 slice D)", () => {
     expect(offenders.map((f) => relative(ROOT, f))).toEqual([]);
   });
 
-  it("SUPABASE_SERVICE_ROLE_KEY is read only in lib/supabase/service.ts", () => {
+  // CHANGED IN TASK 4: the key moved into the service-role factory (service-client.ts); service.ts
+  // now gets its client from the factory (docs/plans/task-4.md, Decisions).
+  it("SUPABASE_SERVICE_ROLE_KEY is read only in lib/supabase/service-client.ts", () => {
     const readers = walk(SRC)
       .filter((f) => resolve(f) !== SELF && !isTest(f))
       .filter((f) => /SUPABASE_SERVICE_ROLE_KEY/.test(readFileSync(f, "utf8")));
-    expect(readers.map((f) => relative(ROOT, f))).toEqual(["src/lib/supabase/service.ts"]);
+    expect(readers.map((f) => relative(ROOT, f))).toEqual(["src/lib/supabase/service-client.ts"]);
   });
 
   it(".env.example lists an empty SUPABASE_SERVICE_ROLE_KEY", () => {

@@ -1,5 +1,6 @@
 "use server";
 
+import * as Sentry from "@sentry/nextjs";
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { revalidatePath } from "next/cache";
 import { cookies } from "next/headers";
@@ -10,13 +11,16 @@ import { requireAdminClient } from "@/lib/auth/session";
 import { parseDraftForm, type DraftFormState } from "@/lib/draft-form";
 import { copyCoverToStorage } from "@/lib/import/copy-cover";
 import { parseCaption } from "@/lib/import/gemini-parser";
+import { geminiFetch } from "@/lib/monitoring/gemini-usage";
+import { serverOptions } from "@/lib/monitoring/sentry-options";
 import { fetchInstagramMedia } from "@/lib/import/instagram";
-import { runImport, type DraftRow, type ExistingIds, type SkipRecord } from "@/lib/import/run-import";
+import { getInstagramAccessToken } from "@/lib/cron/instagram-token-store";
+import { importStore, INSTAGRAM_IMPORT_LIMIT } from "@/lib/import/import-store";
+import { runImport } from "@/lib/import/run-import";
 import { fetchYouTubeUploads } from "@/lib/import/youtube";
 import { supabaseConfig } from "@/lib/supabase/config";
+import type { SentryTestState } from "./SentryTestButton";
 import { writeLastImportCookie, type LastImportInput } from "./last-import";
-
-const INSTAGRAM_LIMIT = 50;
 
 function revalidateRecipes() {
   revalidatePath("/");
@@ -35,30 +39,6 @@ async function adminClientOr(returnTo: string): Promise<SupabaseClient> {
   }
 }
 
-async function existingIds(supabase: SupabaseClient): Promise<ExistingIds> {
-  const [recipes, skips] = await Promise.all([
-    supabase.from("recipes").select("instagram_id, youtube_id, slug"),
-    supabase.from("import_skips").select("source, external_id"),
-  ]);
-  if (recipes.error) throw new Error(`Could not read existing recipes: ${recipes.error.message}`);
-  if (skips.error) throw new Error(`Could not read import skips: ${skips.error.message}`);
-  const ids: ExistingIds = {
-    instagram: new Set(),
-    youtube: new Set(),
-    slugs: new Set(),
-    skipped: { instagram: new Set(), youtube: new Set() },
-  };
-  for (const row of recipes.data ?? []) {
-    if (row.instagram_id) ids.instagram.add(row.instagram_id);
-    if (row.youtube_id) ids.youtube.add(row.youtube_id);
-    ids.slugs.add(row.slug);
-  }
-  for (const row of (skips.data ?? []) as { source: string; external_id: string }[]) {
-    if (row.source === "instagram" || row.source === "youtube") ids.skipped![row.source].add(row.external_id);
-  }
-  return ids;
-}
-
 /** Imports new Instagram and YouTube posts as drafts. Uses the admin's session, so RLS applies. */
 export async function importNow(): Promise<void> {
   const supabase = await adminClientOr("/admin");
@@ -66,7 +46,8 @@ export async function importNow(): Promise<void> {
   let result: LastImportInput;
   try {
     const geminiKey = process.env.GEMINI_API_KEY;
-    const igToken = process.env.INSTAGRAM_ACCESS_TOKEN;
+    // The stored (refreshed) token, else INSTAGRAM_ACCESS_TOKEN.
+    const igToken = await getInstagramAccessToken();
     const ytKey = process.env.YOUTUBE_API_KEY;
     const ytChannel = process.env.YOUTUBE_CHANNEL_ID;
     if (!geminiKey) throw new Error("GEMINI_API_KEY is not set");
@@ -74,24 +55,14 @@ export async function importNow(): Promise<void> {
 
     const summary = await runImport({
       fetchInstagram: igToken
-        ? () => fetchInstagramMedia({ accessToken: igToken, fetch, limit: INSTAGRAM_LIMIT })
+        ? () => fetchInstagramMedia({ accessToken: igToken, fetch, limit: INSTAGRAM_IMPORT_LIMIT })
         : async () => [],
       fetchYouTube:
         ytKey && ytChannel
           ? () => fetchYouTubeUploads({ apiKey: ytKey, channelId: ytChannel, fetch })
           : undefined,
-      parseCaption: (caption) => parseCaption(caption, { apiKey: geminiKey, fetch }),
-      existingIds: () => existingIds(supabase),
-      saveDraft: async (row: DraftRow) => {
-        const { error } = await supabase.from("recipes").insert(row);
-        if (error) throw new Error(error.message);
-      },
-      recordSkip: async ({ source, id, reason }: SkipRecord) => {
-        const { error } = await supabase
-          .from("import_skips")
-          .upsert({ source, external_id: id, reason }, { onConflict: "source,external_id", ignoreDuplicates: true });
-        if (error) throw new Error(error.message);
-      },
+      parseCaption: (caption) => parseCaption(caption, { apiKey: geminiKey, fetch: geminiFetch }),
+      ...importStore(supabase),
     });
     result = { at, ...summary };
   } catch (e) {
@@ -107,6 +78,20 @@ export async function importNow(): Promise<void> {
 
   writeLastImportCookie(await cookies(), result);
   revalidateRecipes();
+}
+
+/**
+ * useActionState action for the /admin "Send a test error" button: proves Sentry receives server
+ * events. Admins only, checked here on the server first. "off" when SENTRY_DSN is not set. The
+ * event names no person, and nothing touches the database.
+ */
+export async function sendSentryTest(_prev?: SentryTestState, _formData?: FormData): Promise<"sent" | "off"> {
+  await adminClientOr("/admin");
+  if (!serverOptions()) return "off";
+  Sentry.captureMessage("Sentry test from /admin (not a real error)", "info");
+  // A serverless function may stop as soon as the action returns, so send the event first.
+  await Sentry.flush(2000);
+  return "sent";
 }
 
 function onSupabaseStorage(url: string): boolean {

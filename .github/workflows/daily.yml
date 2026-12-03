@@ -1,0 +1,68 @@
+name: Daily jobs
+# Once a day: import new Instagram and YouTube posts as drafts (refreshing the Instagram token when
+# it is due), then remove remix photos no remix has used for 24 hours. Needs the CRON_SECRET
+# secret and the SITE_URL variable (see README); without them it skips with a notice.
+# Scheduled workflows only run on the default branch.
+on:
+  schedule:
+    - cron: "17 15 * * *" # 15:17 UTC, early morning in New Zealand
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: daily-jobs
+  cancel-in-progress: false
+defaults:
+  run:
+    shell: bash
+jobs:
+  daily:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Import new posts, then clean up unused remix photos
+        env:
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          SITE_URL: ${{ vars.SITE_URL }}
+        run: |
+          if [ -z "${CRON_SECRET:-}" ] || [ -z "${SITE_URL:-}" ]; then
+            echo "::notice::CRON_SECRET or SITE_URL is not set, so the daily jobs were skipped."
+            exit 0
+          fi
+          site="${SITE_URL%/}"
+          case "$site" in
+            https://*) ;;
+            *)
+              echo "::error::SITE_URL must start with https://"
+              exit 1
+              ;;
+          esac
+
+          # The secret goes to curl on stdin as a header, never in argv, a URL or the log.
+          call() {
+            printf 'Authorization: Bearer %s\n' "$CRON_SECRET" |
+              curl --fail --silent --show-error --max-time 60 -X POST -H @- "$site/api/cron/$1"
+          }
+
+          # Each call parses at most 2 posts (Netlify's time limit), so carry on while posts remain.
+          # A failed import is not retried, but the cleanup still runs and the step still fails.
+          failed=0
+          for attempt in 1 2 3; do
+            if ! body="$(call import)"; then
+              echo "::error::The daily import call failed. See Scheduled jobs on /admin."
+              failed=1
+              break
+            fi
+            echo "Import $attempt: $body"
+            remaining="$(printf '%s' "$body" | sed -n 's/.*"remaining":\([0-9][0-9]*\).*/\1/p')"
+            if [ "${remaining:-0}" -eq 0 ]; then
+              break
+            fi
+          done
+
+          if ! body="$(call cleanup)"; then
+            echo "::error::The cleanup call failed. See Scheduled jobs on /admin."
+            exit 1
+          fi
+          echo "Cleanup: $body"
+          exit "$failed"

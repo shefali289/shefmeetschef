@@ -19,5 +19,8 @@ export async function POST(request: NextRequest) {
   if (!sameOrigin(request)) return new NextResponse("Forbidden", { status: 403 });
   const supabase = await createSupabaseServerClient();
   if (supabase) await supabase.auth.signOut();
-  return NextResponse.redirect(new URL("/", request.nextUrl.origin), 303);
+  const response = NextResponse.redirect(new URL("/", request.nextUrl.origin), 303);
+  // Only the HTTP cache; the offline CacheStorage is emptied on the client by AuthButton.
+  response.headers.set("Clear-Site-Data", '"cache"');
+  return response;
 }

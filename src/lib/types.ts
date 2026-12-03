@@ -48,6 +48,7 @@ export const RecipeSchema = z.object({
   categories: z.array(z.enum(CATEGORIES)),
   status: z.enum(["draft", "live"]),
   published_at: z.string().nullable(),
+  updated_at: z.string().nullable().optional(),
 });
 
 export interface Ingredient {
@@ -81,4 +82,5 @@ export interface Recipe {
   categories: string[];
   status: RecipeStatus;
   published_at: string | null;
+  updated_at?: string | null;
 }
