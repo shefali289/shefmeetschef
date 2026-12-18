@@ -1,6 +1,7 @@
 // The only module that reads or writes public.instagram_token. RLS keeps everyone else out, so
 // it goes through the service-role factory, and the client never leaves this module.
 import "server-only";
+import { isSystemUserToken } from "@/lib/import/instagram";
 import { createServiceClient } from "@/lib/supabase/service-client";
 import { envTokenSha256 } from "./token-hash";
 
@@ -54,10 +55,12 @@ export async function saveInstagramToken(token: InstagramTokenWrite): Promise<vo
 
 /**
  * The stored (refreshed) token, unless INSTAGRAM_ACCESS_TOKEN is set and is not the one the stored
- * token came from: then the env token. Else the env token, else null. Never throws.
+ * token came from: then the env token. Else the env token, else null. A system-user token (EAA...)
+ * never expires, so it is used as is. Never throws.
  */
 export async function getInstagramAccessToken(): Promise<string | null> {
-  const envToken = process.env.INSTAGRAM_ACCESS_TOKEN || null;
+  const envToken = process.env.INSTAGRAM_ACCESS_TOKEN?.trim() || null;
+  if (envToken && isSystemUserToken(envToken)) return envToken;
   const stored = await readInstagramToken().catch(() => null);
   if (!stored?.access_token) return envToken;
   if (envToken && stored.env_token_sha256 !== envTokenSha256(envToken)) return envToken;
