@@ -31,6 +31,12 @@ export interface SkipRecord {
 // Kept small so one run stays inside Netlify's function time limit and Gemini's free rate limit.
 export const DEFAULT_MAX_PARSES = 3;
 
+/**
+ * No new Gemini call starts after this many ms of a run. With one call's timeout on top, a run
+ * stays well inside Netlify's 30 second function limit; the rest waits for the next run.
+ */
+export const IMPORT_TIME_BUDGET_MS = 10_000;
+
 export interface ImportDeps {
   fetchInstagram: () => Promise<InstagramPost[]>;
   /** Undefined when YouTube is not configured. */
@@ -40,8 +46,12 @@ export interface ImportDeps {
   saveDraft: (row: DraftRow) => Promise<void>;
   /** Remembers posts with no recipe or a failed parse, so later runs skip them. */
   recordSkip: (skip: SkipRecord) => Promise<void>;
-  /** Most parseCaption calls per run (default 5). */
+  /** Most parseCaption calls per run (default 3). */
   maxParses?: number;
+  /** No new parse starts after this many ms from the start of the run (default 10 s). */
+  timeBudgetMs?: number;
+  /** Clock in ms, for tests. */
+  now?: () => number;
 }
 
 export interface ImportRef {
@@ -109,6 +119,9 @@ function message(e: unknown): string {
  * never stops the rest.
  */
 export async function runImport(deps: ImportDeps): Promise<ImportSummary> {
+  const now = deps.now ?? Date.now;
+  const started = now();
+  const budget = deps.timeBudgetMs ?? IMPORT_TIME_BUDGET_MS;
   const [existing, [igResult, ytResult]] = await Promise.all([
     deps.existingIds(),
     Promise.all([
@@ -157,7 +170,12 @@ export async function runImport(deps: ImportDeps): Promise<ImportSummary> {
     }
   };
 
-  for (const c of batch) {
+  for (const [i, c] of batch.entries()) {
+    if (now() - started >= budget) {
+      // Out of time: leave this post and the rest of the batch for the next run.
+      summary.remaining += batch.length - i;
+      break;
+    }
     let parsed: DraftRecipe | NoRecipe;
     try {
       parsed = await deps.parseCaption(c.caption);
