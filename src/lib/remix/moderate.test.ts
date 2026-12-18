@@ -9,7 +9,7 @@ import { MODERATION_REASON_MAX, MODERATION_TIMEOUT_MS, moderateRemix } from "./m
  * Contract (src/lib/remix/moderate.ts, server-only):
  *   moderateRemix({ photo: { bytes, mimeType }, changes }, { apiKey, fetch, model? })
  *     -> Promise<{ verdict: "approve" | "review" | "reject"; reason: string }>
- * - POSTs to gemini-2.5-flash (GEMINI_DEFAULT_MODEL) generateContent; the key goes in the
+ * - POSTs to gemini-flash-latest (GEMINI_DEFAULT_MODEL) generateContent; the key goes in the
  *   x-goog-api-key header, never the URL.
  * - The user turn has the photo as inlineData { mimeType, data: base64 of the bytes } and the
  *   "what I changed" text inside <changes> ... </changes> with every < and > removed.
@@ -23,7 +23,7 @@ import { MODERATION_REASON_MAX, MODERATION_TIMEOUT_MS, moderateRemix } from "./m
  */
 
 const API_KEY = "test-gemini-key-moderate";
-const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+const ENDPOINT = "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13]);
 

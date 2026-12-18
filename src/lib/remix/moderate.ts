@@ -1,7 +1,7 @@
 // Gemini moderation of a remix photo and its "what I changed" text. Server-only (GEMINI_API_KEY).
 import "server-only";
 import { z } from "zod";
-import { GEMINI_DEFAULT_MODEL, GeminiError } from "@/lib/import/gemini-parser";
+import { GeminiError, geminiModel } from "@/lib/import/gemini-parser";
 import type { ModerationVerdict, PhotoType } from "./types";
 
 /** Gemini moderation call timeout. */
@@ -67,7 +67,7 @@ const LINK_REASON = "The text has a link, so a person will take a look.";
 
 /** Asks Gemini whether a remix can go live. Throws GeminiError on any failure or invalid output. */
 export async function moderateRemix(input: ModerateInput, options: ModerateOptions): Promise<ModerationVerdict> {
-  const model = options.model ?? GEMINI_DEFAULT_MODEL;
+  const model = options.model ?? geminiModel();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   // Remove every angle bracket so the text can never open or close a delimiter.
   const changes = input.changes.replace(/[<>]/g, "");

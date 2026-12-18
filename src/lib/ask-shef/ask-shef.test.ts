@@ -9,12 +9,12 @@ import { ANSWER_MAX_LENGTH } from "./types";
 
 /*
  * Contract: askShef({ recipe, question, history? }, { apiKey, fetch, model? }) -> { answer, shefVersion }
- * POSTs to gemini-2.5-flash generateContent, key in the x-goog-api-key header (never the URL).
+ * POSTs to gemini-flash-latest generateContent, key in the x-goog-api-key header (never the URL).
  * Gemini replies with JSON text: { answer: string, shef_version?: { ingredients, steps, diet_tags } | null }.
  */
 const API_KEY = "test-gemini-key-ask";
 const ENDPOINT =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
 
 const RECIPE: Recipe = {
   id: "r1",
