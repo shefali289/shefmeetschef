@@ -108,7 +108,8 @@ const RESPONSE_SCHEMA = {
   required: ["has_recipe"],
 };
 
-const GEMINI_TIMEOUT_MS = 20_000;
+/** One caption parse; kept short so an import run fits in the 30 second function limit. */
+export const GEMINI_PARSE_TIMEOUT_MS = 12_000;
 
 /** Trims and caps a string; blank becomes null. */
 const optionalText = (max: number) =>
@@ -228,7 +229,7 @@ export async function parseCaption(
         thinkingConfig: { thinkingBudget: 0 },
       },
     }),
-    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    signal: AbortSignal.timeout(GEMINI_PARSE_TIMEOUT_MS),
   });
   if (!res.ok) throw new GeminiError(`Gemini request failed with status ${res.status}`, res.status);
 
