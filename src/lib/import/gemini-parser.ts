@@ -1,5 +1,4 @@
 import "server-only";
-import { z } from "zod";
 import { DRAFT_LIMITS as L } from "@/lib/draft-limits";
 import {
   ALLERGENS,
@@ -241,47 +240,48 @@ const RESPONSE_SCHEMA = {
 /** One caption parse; kept short so an import run fits in the 30 second function limit. */
 export const GEMINI_PARSE_TIMEOUT_MS = 12_000;
 
-/** Trims and caps a string; blank becomes null. */
-const optionalText = (max: number) =>
-  z
-    .string()
-    .nullish()
-    .transform((v) => v?.trim().slice(0, max) || null);
+/*
+ * Real replies are messier than RESPONSE_SCHEMA: steps missing ("method in the video"), amounts of
+ * 0 or "to taste", numbers as strings, steps as plain strings. A draft is reviewed by Shef before
+ * it is published, so everything usable is kept and only a reply with no title fails.
+ */
 
-const ModelIngredientSchema = z.object({
-  qty: z.number().positive().nullable().optional().transform((v) => v ?? null),
-  unit: optionalText(L.unit),
-  item: z
-    .string()
-    .trim()
-    .min(1)
-    .transform((v) => v.slice(0, L.item)),
-  note: optionalText(L.note),
-});
+/** Trims and caps a string; anything else or blank becomes null. */
+function textOf(v: unknown, max: number): string | null {
+  return typeof v === "string" ? v.trim().slice(0, max) || null : null;
+}
 
-const ModelOutputSchema = z.object({
-  title: z
-    .string()
-    .trim()
-    .min(1)
-    .transform((v) => v.slice(0, L.title)),
-  description: optionalText(L.description),
-  ingredients: z
-    .array(ModelIngredientSchema)
-    .min(1)
-    .transform((v) => v.slice(0, L.ingredients)),
-  steps: z
-    .array(z.object({ text: z.string().trim().min(1).transform((v) => v.slice(0, L.step)) }))
-    .min(1)
-    .transform((v) => v.slice(0, L.steps)),
-  base_servings: z.number().nullish(),
-  prep_minutes: z.number().nonnegative().nullish(),
-  cook_minutes: z.number().nonnegative().nullish(),
-  cuisine: z.string().nullish(),
-  diet_tags: z.array(z.string()).nullish(),
-  allergens: z.array(z.string()).nullish(),
-  categories: z.array(z.string()).nullish(),
-});
+/** A finite number, or a string that is just a number; anything else becomes null. */
+function numberOf(v: unknown): number | null {
+  const n = typeof v === "number" ? v : typeof v === "string" && /^\s*\d+(\.\d+)?\s*$/.test(v) ? Number(v) : NaN;
+  return Number.isFinite(n) ? n : null;
+}
+
+/** An array of strings, a single string as a one-item list, else empty. */
+function stringsOf(v: unknown): string[] {
+  if (typeof v === "string") return [v];
+  return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
+}
+
+function ingredientOf(raw: unknown): Ingredient | null {
+  if (!raw || typeof raw !== "object") return null;
+  const r = raw as Record<string, unknown>;
+  const item = textOf(r.item, L.item);
+  if (!item) return null;
+  const qty = numberOf(r.qty);
+  // "to taste", "a pinch": keep the words as the note when there is no note.
+  const note = textOf(r.note, L.note) ?? (qty === null ? textOf(r.qty, L.note) : null);
+  return { qty: qty !== null && qty > 0 ? qty : null, unit: textOf(r.unit, L.unit), item, note };
+}
+
+function stepOf(raw: unknown): Step | null {
+  const value = typeof raw === "string" ? raw : raw && typeof raw === "object" ? (raw as { text?: unknown }).text : null;
+  const text = textOf(value, L.step);
+  return text ? { text } : null;
+}
+
+const listOf = <T>(v: unknown, of: (x: unknown) => T | null, max: number): T[] =>
+  (Array.isArray(v) ? v : []).map(of).filter((x): x is T => x !== null).slice(0, max);
 
 const SYNONYMS: Record<string, string> = {
   veg: "vegetarian",
@@ -308,31 +308,38 @@ function normalise(values: readonly string[] | null | undefined, allowed: readon
   return [...out];
 }
 
-function toMinutes(n: number | null | undefined): number | null {
-  return n == null ? null : Math.min(L.minutes, Math.round(n));
+function toMinutes(n: number | null): number | null {
+  return n == null || n < 0 ? null : Math.min(L.minutes, Math.round(n));
 }
 
 function toDraft(raw: unknown): DraftRecipe | NoRecipe {
-  if (raw && typeof raw === "object" && (raw as { has_recipe?: unknown }).has_recipe === false) {
-    return { noRecipe: true };
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+    throw new DraftValidationError("Gemini output did not match the recipe schema (not an object)");
   }
-  const parsed = ModelOutputSchema.safeParse(raw);
-  if (!parsed.success) throw new DraftValidationError("Gemini output did not match the recipe schema");
-  const d = parsed.data;
-  const cuisine = d.cuisine ? normalise([d.cuisine], CUISINES)[0] ?? null : null;
-  const servings = Math.round(d.base_servings ?? 4);
+  const r = raw as Record<string, unknown>;
+  if (r.has_recipe === false) return { noRecipe: true };
+
+  const title = textOf(r.title, L.title);
+  if (!title) throw new DraftValidationError("Gemini output did not match the recipe schema (title)");
+  const ingredients = listOf(r.ingredients, ingredientOf, L.ingredients);
+  const steps = listOf(r.steps, stepOf, L.steps);
+  // Nothing to cook from: the same as a caption without a recipe.
+  if (ingredients.length === 0 && steps.length === 0) return { noRecipe: true };
+
+  const cuisineText = textOf(r.cuisine, 100);
+  const servings = Math.round(numberOf(r.base_servings) ?? 4);
   return {
-    title: d.title,
-    description: d.description,
-    ingredients: d.ingredients,
-    steps: d.steps,
+    title,
+    description: textOf(r.description, L.description),
+    ingredients,
+    steps,
     base_servings: Math.min(12, Math.max(1, servings)),
-    prep_minutes: toMinutes(d.prep_minutes),
-    cook_minutes: toMinutes(d.cook_minutes),
-    cuisine,
-    diet_tags: normalise(d.diet_tags, DIET_TAGS),
-    allergens: normalise(d.allergens, ALLERGENS),
-    categories: normalise(d.categories, CATEGORIES),
+    prep_minutes: toMinutes(numberOf(r.prep_minutes)),
+    cook_minutes: toMinutes(numberOf(r.cook_minutes)),
+    cuisine: cuisineText ? normalise([cuisineText], CUISINES)[0] ?? null : null,
+    diet_tags: normalise(stringsOf(r.diet_tags), DIET_TAGS),
+    allergens: normalise(stringsOf(r.allergens), ALLERGENS),
+    categories: normalise(stringsOf(r.categories), CATEGORIES),
   };
 }
 

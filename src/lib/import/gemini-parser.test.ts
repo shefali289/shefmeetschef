@@ -171,7 +171,9 @@ describe("parseCaption", () => {
     expect(result).toEqual({ noRecipe: true });
   });
 
-  it("rejects response failing validation (missing title/ingredients)", async () => {
+  it("rejects a response without a title, or that is not JSON", async () => {
+    // Spec change (lenient drafts): missing ingredients, steps or bad amounts no longer fail a
+    // post; see gemini-lenient.test.ts. Only a missing title or a non-JSON reply does.
     const opts = (out: unknown) => ({
       apiKey: API_KEY,
       fetch: mockFetch(out) as unknown as typeof fetch,
@@ -181,21 +183,6 @@ describe("parseCaption", () => {
     await expect(parseCaption(CAPTION, opts({ ...VALID_MODEL_OUTPUT, title: "" }))).rejects.toBeInstanceOf(
       DraftValidationError,
     );
-    await expect(
-      parseCaption(CAPTION, opts({ ...VALID_MODEL_OUTPUT, ingredients: [] })),
-    ).rejects.toBeInstanceOf(DraftValidationError);
-    const { ingredients: _i, ...noIngredients } = VALID_MODEL_OUTPUT;
-    await expect(parseCaption(CAPTION, opts(noIngredients))).rejects.toBeInstanceOf(
-      DraftValidationError,
-    );
-    // bad types inside ingredients
-    await expect(
-      parseCaption(
-        CAPTION,
-        opts({ ...VALID_MODEL_OUTPUT, ingredients: [{ qty: "lots", unit: null, item: "salt" }] }),
-      ),
-    ).rejects.toBeInstanceOf(DraftValidationError);
-    // not JSON at all
     await expect(parseCaption(CAPTION, opts("Sure! Here is your recipe: ..."))).rejects.toBeInstanceOf(
       DraftValidationError,
     );
