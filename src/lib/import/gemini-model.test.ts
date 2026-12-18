@@ -7,10 +7,10 @@ import { GEMINI_DEFAULT_MODEL, geminiModel, parseCaption } from "./gemini-parser
 afterEach(() => vi.unstubAllEnvs());
 
 describe("geminiModel", () => {
-  it("defaults to the gemini-flash-latest alias, which Google keeps on a live model", () => {
+  it("defaults to the gemini-flash-lite-latest alias, which Google keeps on a live model", () => {
     vi.stubEnv("GEMINI_MODEL", "");
-    expect(GEMINI_DEFAULT_MODEL).toBe("gemini-flash-latest");
-    expect(geminiModel()).toBe("gemini-flash-latest");
+    expect(GEMINI_DEFAULT_MODEL).toBe("gemini-flash-lite-latest");
+    expect(geminiModel()).toBe("gemini-flash-lite-latest");
   });
 
   it("uses GEMINI_MODEL when set, trimmed", () => {

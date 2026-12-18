@@ -10,14 +10,102 @@ import {
   type Step,
 } from "@/lib/types";
 
-/** Google keeps this alias pointing at a live Flash model, so a retired model never breaks imports. */
-export const GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
+/** Google keeps this alias on a live, fast Flash-Lite model. */
+export const GEMINI_DEFAULT_MODEL = "gemini-flash-lite-latest";
+const GEMINI_LAST_RESORT_MODEL = "gemini-flash-latest";
+
+/**
+ * Tried in order (after the last model that worked and GEMINI_MODEL) until one answers. A retired
+ * model (404) or one that rejects a setting (400) moves on to the next.
+ */
+export const GEMINI_FALLBACK_MODELS = [
+  GEMINI_DEFAULT_MODEL,
+  "gemini-2.5-flash-lite",
+  // Last resort: answers, but slower. Never remembered as the working model.
+  GEMINI_LAST_RESORT_MODEL,
+] as const;
 const MODEL_NAME = /^[a-z0-9][a-z0-9.-]{0,63}$/;
 
 /** GEMINI_MODEL (server-only) when it is a plain model name, else the default. */
 export function geminiModel(): string {
+  return envModel() ?? GEMINI_DEFAULT_MODEL;
+}
+
+function envModel(): string | null {
   const env = process.env.GEMINI_MODEL?.trim();
-  return env && MODEL_NAME.test(env) ? env : GEMINI_DEFAULT_MODEL;
+  return env && MODEL_NAME.test(env) ? env : null;
+}
+
+/** The model that last answered, tried first next time (per server instance). */
+let workingModel: string | null = null;
+
+/** For tests. */
+export function resetGeminiModelCache(): void {
+  workingModel = null;
+}
+
+export interface GeminiGenerateOptions {
+  apiKey: string;
+  fetch: typeof fetch;
+  /** Use only this model. Otherwise GEMINI_MODEL, then the fallback list. */
+  model?: string;
+  /** The generateContent body, without thinkingConfig (added per model). */
+  request: { generationConfig: Record<string, unknown> } & Record<string, unknown>;
+  timeoutMs: number;
+}
+
+/**
+ * POSTs generateContent and returns the OK response. All attempts share one timeout, so a call
+ * never takes longer than timeoutMs. Per model: first with the least thinking it allows, then (on
+ * 400) without a thinking setting. A 400 or 404 moves on to the next model. A bad key or an
+ * unsupported region, a rate limit (429: saves the daily quota), a server error or a timeout is
+ * thrown at once. Throws the last GeminiError, with Google's message, when no model answers.
+ */
+export async function geminiGenerate(options: GeminiGenerateOptions): Promise<Response> {
+  const models = options.model
+    ? [options.model]
+    : [...new Set([workingModel, envModel(), ...GEMINI_FALLBACK_MODELS].filter((m): m is string => !!m))];
+  const signal = AbortSignal.timeout(options.timeoutMs);
+
+  const post = async (model: string, thinking: ThinkingConfig | undefined) => {
+    try {
+      return await options.fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`,
+        {
+          method: "POST",
+          headers: { "content-type": "application/json", "x-goog-api-key": options.apiKey },
+          body: JSON.stringify({
+            ...options.request,
+            generationConfig: { ...options.request.generationConfig, ...(thinking ? { thinkingConfig: thinking } : {}) },
+          }),
+          signal,
+        },
+      );
+    } catch (e) {
+      // Timeout or network error: do not start with this model next time.
+      if (workingModel === model) workingModel = null;
+      throw e;
+    }
+  };
+
+  let last: GeminiError | null = null;
+  for (const model of models) {
+    const thinking = thinkingConfigFor(model);
+    let res = await post(model, thinking);
+    if (!res.ok && res.status === 400 && thinking) {
+      const first = await geminiRequestError(res);
+      if (first.fatal) throw first;
+      res = await post(model, undefined);
+    }
+    if (res.ok) {
+      if (!options.model && model !== GEMINI_LAST_RESORT_MODEL) workingModel = model;
+      return res;
+    }
+    last = await geminiRequestError(res);
+    if (workingModel === model) workingModel = null;
+    if (last.fatal || (res.status !== 400 && res.status !== 404)) throw last;
+  }
+  throw last ?? new GeminiError("Gemini request failed");
 }
 
 export interface DraftRecipe {
@@ -45,11 +133,53 @@ export interface ParseCaptionOptions {
 /** Gemini returned a non-200 response or an unreadable body. */
 export class GeminiError extends Error {
   status?: number;
+  /** No other model or setting can fix this (bad key, region not supported). */
+  fatal = false;
   constructor(message: string, status?: number) {
     super(message);
     this.name = "GeminiError";
     this.status = status;
   }
+}
+
+type ThinkingConfig = { thinkingBudget: number } | { thinkingLevel: "low" };
+
+/**
+ * The least thinking each model family allows, for speed: thinkingBudget 0 on Gemini 2.5,
+ * thinkingLevel "low" on Gemini 3 and the -latest aliases, nothing on older models. If a model
+ * rejects it (400), geminiGenerate tries again without it.
+ */
+export function thinkingConfigFor(model: string): ThinkingConfig | undefined {
+  if (/^gemini-2\.5(-|$)/.test(model)) return { thinkingBudget: 0 };
+  if (/^gemini-([3-9]|\d{2,})(\.|-|$)/.test(model) || /-latest$/.test(model)) return { thinkingLevel: "low" };
+  return undefined;
+}
+
+/** Google statuses and reasons that no other model or setting can fix. */
+const FATAL_GEMINI = /API_KEY_INVALID|FAILED_PRECONDITION|PERMISSION_DENIED|UNAUTHENTICATED/;
+
+/** A GeminiError for a failed response, with Google's own message (shortened, no key-like text). */
+export async function geminiRequestError(res: Response): Promise<GeminiError> {
+  const base = `Gemini request failed with status ${res.status}`;
+  let detail = "";
+  let reason = "";
+  try {
+    const body = (await res.json()) as { error?: { message?: unknown; status?: unknown; details?: { reason?: unknown }[] } };
+    if (typeof body.error?.message === "string") detail = body.error.message;
+    reason = [body.error?.status, ...(body.error?.details ?? []).map((d) => d?.reason)]
+      .filter((x): x is string => typeof x === "string")
+      .join(" ");
+  } catch {
+    // Not JSON: the status alone.
+  }
+  detail = detail
+    .replace(/AIza[0-9A-Za-z_-]{10,}/g, "[key]")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+  const error = new GeminiError(detail ? `${base}: ${detail}` : base, res.status);
+  error.fatal = FATAL_GEMINI.test(reason);
+  return error;
 }
 
 /** Gemini answered, but the output did not pass zod validation. */
@@ -211,27 +341,24 @@ export async function parseCaption(
   caption: string,
   options: ParseCaptionOptions,
 ): Promise<DraftRecipe | NoRecipe> {
-  const model = options.model ?? geminiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   // Remove every angle bracket so the caption can never open or close a delimiter, however nested.
   const data = caption.replace(/[<>]/g, "");
 
-  const res = await options.fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": options.apiKey },
-    body: JSON.stringify({
+  const res = await geminiGenerate({
+    apiKey: options.apiKey,
+    fetch: options.fetch,
+    model: options.model,
+    timeoutMs: GEMINI_PARSE_TIMEOUT_MS,
+    request: {
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: "user", parts: [{ text: `<caption>\n${data}\n</caption>` }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: RESPONSE_SCHEMA,
         temperature: 0.2,
-        thinkingConfig: { thinkingBudget: 0 },
       },
-    }),
-    signal: AbortSignal.timeout(GEMINI_PARSE_TIMEOUT_MS),
+    },
   });
-  if (!res.ok) throw new GeminiError(`Gemini request failed with status ${res.status}`, res.status);
 
   let text: string | undefined;
   try {

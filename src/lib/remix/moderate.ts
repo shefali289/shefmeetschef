@@ -1,7 +1,7 @@
 // Gemini moderation of a remix photo and its "what I changed" text. Server-only (GEMINI_API_KEY).
 import "server-only";
 import { z } from "zod";
-import { GeminiError, geminiModel } from "@/lib/import/gemini-parser";
+import { GeminiError, geminiGenerate } from "@/lib/import/gemini-parser";
 import type { ModerationVerdict, PhotoType } from "./types";
 
 /** Gemini moderation call timeout. */
@@ -67,15 +67,15 @@ const LINK_REASON = "The text has a link, so a person will take a look.";
 
 /** Asks Gemini whether a remix can go live. Throws GeminiError on any failure or invalid output. */
 export async function moderateRemix(input: ModerateInput, options: ModerateOptions): Promise<ModerationVerdict> {
-  const model = options.model ?? geminiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   // Remove every angle bracket so the text can never open or close a delimiter.
   const changes = input.changes.replace(/[<>]/g, "");
 
-  const res = await options.fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": options.apiKey },
-    body: JSON.stringify({
+  const res = await geminiGenerate({
+    apiKey: options.apiKey,
+    fetch: options.fetch,
+    model: options.model,
+    timeoutMs: MODERATION_TIMEOUT_MS,
+    request: {
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [
         {
@@ -90,12 +90,9 @@ export async function moderateRemix(input: ModerateInput, options: ModerateOptio
         responseMimeType: "application/json",
         responseSchema: RESPONSE_SCHEMA,
         temperature: 0,
-        thinkingConfig: { thinkingBudget: 0 },
       },
-    }),
-    signal: AbortSignal.timeout(MODERATION_TIMEOUT_MS),
+    },
   });
-  if (!res.ok) throw new GeminiError(`Gemini request failed with status ${res.status}`, res.status);
 
   let text: string | undefined;
   try {
