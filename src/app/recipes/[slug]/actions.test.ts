@@ -125,7 +125,7 @@ describe("askShefAction", () => {
     expect(fetchSpy).toHaveBeenCalledTimes(1);
     const [input, init] = fetchSpy.mock.calls[0];
     const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    expect(url).toContain("gemini-2.5-flash");
+    expect(url).toContain("gemini-flash-latest");
     expect(url).not.toContain("key=");
     expect(new Headers(init?.headers).get("x-goog-api-key")).toBe("server-gemini-key");
     expect(JSON.stringify(init?.body)).not.toContain("leaked-public-key");

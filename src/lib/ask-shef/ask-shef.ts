@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { DRAFT_LIMITS as L } from "@/lib/draft-limits";
-import { GEMINI_DEFAULT_MODEL, GeminiError } from "@/lib/import/gemini-parser";
+import { GeminiError, geminiModel } from "@/lib/import/gemini-parser";
 import { DIET_TAGS, type DietTag, type Recipe } from "@/lib/types";
 import {
   ANSWER_MAX_LENGTH,
@@ -182,7 +182,7 @@ function capAnswer(answer: string): string {
 
 /** Asks Gemini a cooking question about the recipe, in Shef's voice. Throws GeminiError on failure. */
 export async function askShef(input: AskShefInput, options: AskShefOptions): Promise<AskAnswer> {
-  const model = options.model ?? GEMINI_DEFAULT_MODEL;
+  const model = options.model ?? geminiModel();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
   const res = await options.fetch(url, {

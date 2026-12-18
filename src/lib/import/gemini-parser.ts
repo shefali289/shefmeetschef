@@ -10,7 +10,15 @@ import {
   type Step,
 } from "@/lib/types";
 
-export const GEMINI_DEFAULT_MODEL = "gemini-2.5-flash";
+/** Google keeps this alias pointing at a live Flash model, so a retired model never breaks imports. */
+export const GEMINI_DEFAULT_MODEL = "gemini-flash-latest";
+const MODEL_NAME = /^[a-z0-9][a-z0-9.-]{0,63}$/;
+
+/** GEMINI_MODEL (server-only) when it is a plain model name, else the default. */
+export function geminiModel(): string {
+  const env = process.env.GEMINI_MODEL?.trim();
+  return env && MODEL_NAME.test(env) ? env : GEMINI_DEFAULT_MODEL;
+}
 
 export interface DraftRecipe {
   title: string;
@@ -202,7 +210,7 @@ export async function parseCaption(
   caption: string,
   options: ParseCaptionOptions,
 ): Promise<DraftRecipe | NoRecipe> {
-  const model = options.model ?? GEMINI_DEFAULT_MODEL;
+  const model = options.model ?? geminiModel();
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
   // Remove every angle bracket so the caption can never open or close a delimiter, however nested.
   const data = caption.replace(/[<>]/g, "");

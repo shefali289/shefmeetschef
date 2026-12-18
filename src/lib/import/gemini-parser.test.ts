@@ -6,7 +6,7 @@ import { DraftValidationError, GeminiError, parseCaption } from "./gemini-parser
 
 const API_KEY = "test-gemini-key-123";
 const ENDPOINT =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent";
 
 const CAPTION = `Masala chai for rainy days ☔
 Serves 2
@@ -75,7 +75,7 @@ function systemText(body: { systemInstruction?: { parts: { text?: string }[] } }
 }
 
 describe("parseCaption", () => {
-  it("sends caption to gemini-2.5-flash with JSON schema", async () => {
+  it("sends caption to gemini-flash-latest with JSON schema", async () => {
     const fetchMock = mockFetch();
     await parseCaption(CAPTION, { apiKey: API_KEY, fetch: fetchMock as unknown as typeof fetch });
 
