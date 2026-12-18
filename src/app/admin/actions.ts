@@ -55,7 +55,13 @@ export async function importNow(): Promise<void> {
 
     const summary = await runImport({
       fetchInstagram: igToken
-        ? () => fetchInstagramMedia({ accessToken: igToken, fetch, limit: INSTAGRAM_IMPORT_LIMIT })
+        ? () =>
+            fetchInstagramMedia({
+              accessToken: igToken,
+              igUserId: process.env.INSTAGRAM_USER_ID?.trim() || undefined,
+              fetch,
+              limit: INSTAGRAM_IMPORT_LIMIT,
+            })
         : async () => [],
       fetchYouTube:
         ytKey && ytChannel

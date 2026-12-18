@@ -4,7 +4,7 @@ import "server-only";
 import * as Sentry from "@sentry/nextjs";
 import { parseCaption } from "@/lib/import/gemini-parser";
 import { importStore, INSTAGRAM_IMPORT_LIMIT } from "@/lib/import/import-store";
-import { fetchInstagramMedia } from "@/lib/import/instagram";
+import { fetchInstagramMedia, isSystemUserToken } from "@/lib/import/instagram";
 import { needsRefresh, refreshInstagramToken, type RefreshedInstagramToken } from "@/lib/import/instagram-token";
 import { runImport, type ImportSummary } from "@/lib/import/run-import";
 import { fetchYouTubeUploads } from "@/lib/import/youtube";
@@ -74,6 +74,8 @@ async function refreshAndSave(
 
 /** The Instagram token to import with, refreshing (and seeding) the stored one when due. */
 async function currentToken(deps: ImportJobDeps, now: Date, secrets: (string | null)[]): Promise<string | null> {
+  // A system-user token never expires: nothing to refresh or store.
+  if (deps.envToken && isSystemUserToken(deps.envToken)) return deps.envToken;
   let stored: StoredInstagramToken | null;
   try {
     stored = await deps.readToken();
@@ -141,9 +143,10 @@ export async function runDailyImport(): Promise<ImportJobResult> {
   const geminiKey = process.env.GEMINI_API_KEY;
   const ytKey = process.env.YOUTUBE_API_KEY;
   const ytChannel = process.env.YOUTUBE_CHANNEL_ID;
+  const igUserId = process.env.INSTAGRAM_USER_ID?.trim() || undefined;
 
   return runImportJob({
-    envToken: process.env.INSTAGRAM_ACCESS_TOKEN || null,
+    envToken: process.env.INSTAGRAM_ACCESS_TOKEN?.trim() || null,
     readToken: readInstagramToken,
     saveToken: saveInstagramToken,
     refreshToken: (accessToken) => refreshInstagramToken({ accessToken, fetch }),
@@ -151,7 +154,7 @@ export async function runDailyImport(): Promise<ImportJobResult> {
       if (!geminiKey) throw new Error("GEMINI_API_KEY is not set");
       return runImport({
         fetchInstagram: accessToken
-          ? () => fetchInstagramMedia({ accessToken, fetch, limit: INSTAGRAM_IMPORT_LIMIT })
+          ? () => fetchInstagramMedia({ accessToken, igUserId, fetch, limit: INSTAGRAM_IMPORT_LIMIT })
           : async () => [],
         fetchYouTube:
           ytKey && ytChannel ? () => fetchYouTubeUploads({ apiKey: ytKey, channelId: ytChannel, fetch }) : undefined,
