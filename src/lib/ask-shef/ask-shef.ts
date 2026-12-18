@@ -1,7 +1,7 @@
 import "server-only";
 import { z } from "zod";
 import { DRAFT_LIMITS as L } from "@/lib/draft-limits";
-import { GeminiError, geminiModel } from "@/lib/import/gemini-parser";
+import { GeminiError, geminiGenerate } from "@/lib/import/gemini-parser";
 import { DIET_TAGS, type DietTag, type Recipe } from "@/lib/types";
 import {
   ANSWER_MAX_LENGTH,
@@ -182,25 +182,22 @@ function capAnswer(answer: string): string {
 
 /** Asks Gemini a cooking question about the recipe, in Shef's voice. Throws GeminiError on failure. */
 export async function askShef(input: AskShefInput, options: AskShefOptions): Promise<AskAnswer> {
-  const model = options.model ?? geminiModel();
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
 
-  const res = await options.fetch(url, {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-goog-api-key": options.apiKey },
-    body: JSON.stringify({
+  const res = await geminiGenerate({
+    apiKey: options.apiKey,
+    fetch: options.fetch,
+    model: options.model,
+    timeoutMs: GEMINI_TIMEOUT_MS,
+    request: {
       systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
       contents: [{ role: "user", parts: [{ text: userTurn(input) }] }],
       generationConfig: {
         responseMimeType: "application/json",
         responseSchema: RESPONSE_SCHEMA,
         temperature: 0.6,
-        thinkingConfig: { thinkingBudget: 0 },
       },
-    }),
-    signal: AbortSignal.timeout(GEMINI_TIMEOUT_MS),
+    },
   });
-  if (!res.ok) throw new GeminiError(`Gemini request failed with status ${res.status}`, res.status);
 
   let text: string | undefined;
   try {
