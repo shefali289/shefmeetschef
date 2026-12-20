@@ -413,8 +413,6 @@ export function captionLooksLikeRecipe(caption: string): boolean {
   return listLinesAfter(INGREDIENTS_HEADING, 2) || listLinesAfter(METHOD_HEADING, 3);
 }
 
-/** The model for the second look: slower but more careful than the default Lite model. */
-const SECOND_LOOK_MODEL = GEMINI_LAST_RESORT_MODEL;
 const SECOND_LOOK_NOTE = `This caption does contain a recipe: it has an ingredients list or a method.
 Return has_recipe true and extract it.`;
 /** Below this, a second look would likely time out; fail and retry the post on a later run. */
@@ -422,7 +420,8 @@ const SECOND_LOOK_MIN_MS = 4_000;
 
 /**
  * Turns a social caption into a draft recipe with Gemini. If the fast model says "no recipe" to a
- * caption that plainly has one, the stronger model takes a second look within the same time limit.
+ * caption that plainly has one, it is asked again, told that the caption does hold a recipe,
+ * within the same time limit.
  * If that also says no, a DraftValidationError marks the post failed (listed on /admin, not lost
  * silently). With too little time left for a second look, a GeminiError retries it on a later run.
  */
@@ -443,7 +442,8 @@ export async function parseCaption(
   const second = await askGemini(
     data,
     `${SYSTEM_PROMPT}\n${SECOND_LOOK_NOTE}`,
-    options.model ?? SECOND_LOOK_MODEL,
+    // Same fast models as the first look: gemini-flash-latest timed out on live imports.
+    options.model,
     left,
     options,
   );
