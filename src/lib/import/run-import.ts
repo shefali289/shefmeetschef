@@ -35,7 +35,7 @@ export const DEFAULT_MAX_PARSES = 3;
  * No new Gemini call starts after this many ms of a run. With one call's timeout on top, a run
  * stays well inside Netlify's 30 second function limit; the rest waits for the next run.
  */
-export const IMPORT_TIME_BUDGET_MS = 10_000;
+export const IMPORT_TIME_BUDGET_MS = 6_000;
 
 export interface ImportDeps {
   fetchInstagram: () => Promise<InstagramPost[]>;
@@ -48,7 +48,7 @@ export interface ImportDeps {
   recordSkip: (skip: SkipRecord) => Promise<void>;
   /** Most parseCaption calls per run (default 3). */
   maxParses?: number;
-  /** No new parse starts after this many ms from the start of the run (default 10 s). */
+  /** No new parse starts after this many ms from the start of the run (default 6 s). */
   timeBudgetMs?: number;
   /** Clock in ms, for tests. */
   now?: () => number;

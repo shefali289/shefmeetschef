@@ -89,12 +89,13 @@ export async function geminiGenerate(options: GeminiGenerateOptions): Promise<Re
 
   let last: GeminiError | null = null;
   for (const model of models) {
-    const thinking = thinkingConfigFor(model);
-    let res = await post(model, thinking);
-    if (!res.ok && res.status === 400 && thinking) {
-      const first = await geminiRequestError(res);
-      if (first.fatal) throw first;
-      res = await post(model, undefined);
+    const [first, ...rest] = thinkingLadderFor(model);
+    let res = await post(model, first);
+    for (const thinking of rest) {
+      if (res.ok || res.status !== 400) break;
+      const rejected = await geminiRequestError(res);
+      if (rejected.fatal) throw rejected;
+      res = await post(model, thinking);
     }
     if (res.ok) {
       if (!options.model && model !== GEMINI_LAST_RESORT_MODEL) workingModel = model;
@@ -141,17 +142,27 @@ export class GeminiError extends Error {
   }
 }
 
-type ThinkingConfig = { thinkingBudget: number } | { thinkingLevel: "low" };
+type ThinkingConfig = { thinkingBudget: number } | { thinkingLevel: "minimal" | "low" };
 
 /**
- * The least thinking each model family allows, for speed: thinkingBudget 0 on Gemini 2.5,
- * thinkingLevel "low" on Gemini 3 and the -latest aliases, nothing on older models. If a model
- * rejects it (400), geminiGenerate tries again without it.
+ * Thinking settings to try in order, fastest first, ending with none: thinkingBudget 0 on
+ * Gemini 2.5; thinkingLevel "minimal" then "low" on Gemini 3 Flash and the -latest aliases ("low"
+ * only on Pro models, which allow no "minimal"); nothing on older models. geminiGenerate moves
+ * down a rung when the model answers 400.
  */
+export function thinkingLadderFor(model: string): (ThinkingConfig | undefined)[] {
+  if (/^gemini-2\.5(-|$)/.test(model)) return [{ thinkingBudget: 0 }, undefined];
+  if (/^gemini-([3-9]|\d{2,})(\.|-|$)/.test(model) || /-latest$/.test(model)) {
+    return /pro/.test(model)
+      ? [{ thinkingLevel: "low" }, undefined]
+      : [{ thinkingLevel: "minimal" }, { thinkingLevel: "low" }, undefined];
+  }
+  return [undefined];
+}
+
+/** The fastest thinking setting for this model (the first rung of its ladder). */
 export function thinkingConfigFor(model: string): ThinkingConfig | undefined {
-  if (/^gemini-2\.5(-|$)/.test(model)) return { thinkingBudget: 0 };
-  if (/^gemini-([3-9]|\d{2,})(\.|-|$)/.test(model) || /-latest$/.test(model)) return { thinkingLevel: "low" };
-  return undefined;
+  return thinkingLadderFor(model)[0];
 }
 
 /** Google statuses and reasons that no other model or setting can fix. */
@@ -238,7 +249,7 @@ const RESPONSE_SCHEMA = {
 };
 
 /** One caption parse; kept short so an import run fits in the 30 second function limit. */
-export const GEMINI_PARSE_TIMEOUT_MS = 12_000;
+export const GEMINI_PARSE_TIMEOUT_MS = 18_000;
 
 /*
  * Real replies are messier than RESPONSE_SCHEMA: steps missing ("method in the video"), amounts of
@@ -263,25 +274,57 @@ function stringsOf(v: unknown): string[] {
   return Array.isArray(v) ? v.filter((x): x is string => typeof x === "string") : [];
 }
 
+/** The first of these keys that holds a value. */
+function pick(r: Record<string, unknown>, keys: readonly string[]): unknown {
+  for (const k of keys) if (r[k] !== undefined && r[k] !== null) return r[k];
+  return undefined;
+}
+
 function ingredientOf(raw: unknown): Ingredient | null {
+  // A plain line such as "200 g paneer": kept whole as the item.
+  if (typeof raw === "string") {
+    const item = textOf(raw, L.item);
+    return item ? { qty: null, unit: null, item, note: null } : null;
+  }
   if (!raw || typeof raw !== "object") return null;
   const r = raw as Record<string, unknown>;
-  const item = textOf(r.item, L.item);
+  const item = textOf(pick(r, ["item", "name", "ingredient"]), L.item);
   if (!item) return null;
-  const qty = numberOf(r.qty);
+  const rawQty = pick(r, ["qty", "quantity", "amount"]);
+  const qty = numberOf(rawQty);
   // "to taste", "a pinch": keep the words as the note when there is no note.
-  const note = textOf(r.note, L.note) ?? (qty === null ? textOf(r.qty, L.note) : null);
-  return { qty: qty !== null && qty > 0 ? qty : null, unit: textOf(r.unit, L.unit), item, note };
+  const note = textOf(r.note, L.note) ?? (qty === null ? textOf(rawQty, L.note) : null);
+  return { qty: qty !== null && qty > 0 ? qty : null, unit: textOf(pick(r, ["unit", "units"]), L.unit), item, note };
 }
 
 function stepOf(raw: unknown): Step | null {
-  const value = typeof raw === "string" ? raw : raw && typeof raw === "object" ? (raw as { text?: unknown }).text : null;
+  const value =
+    typeof raw === "string"
+      ? raw
+      : raw && typeof raw === "object"
+        ? pick(raw as Record<string, unknown>, ["text", "instruction", "step", "description"])
+        : null;
   const text = textOf(value, L.step);
   return text ? { text } : null;
 }
 
+/** A list, or a single string as a one-item list. */
+const asList = (v: unknown): unknown[] => (Array.isArray(v) ? v : typeof v === "string" ? [v] : []);
+
+/** The recipe object, unwrapping { recipe: {...} } or a one-item list. */
+function recipeObject(raw: unknown): Record<string, unknown> | null {
+  let v = raw;
+  if (Array.isArray(v)) v = v[0];
+  if (v && typeof v === "object" && !Array.isArray(v)) {
+    const inner = (v as Record<string, unknown>).recipe;
+    if (inner && typeof inner === "object" && !Array.isArray(inner)) v = inner;
+    return v as Record<string, unknown>;
+  }
+  return null;
+}
+
 const listOf = <T>(v: unknown, of: (x: unknown) => T | null, max: number): T[] =>
-  (Array.isArray(v) ? v : []).map(of).filter((x): x is T => x !== null).slice(0, max);
+  asList(v).map(of).filter((x): x is T => x !== null).slice(0, max);
 
 const SYNONYMS: Record<string, string> = {
   veg: "vegetarian",
@@ -313,18 +356,16 @@ function toMinutes(n: number | null): number | null {
 }
 
 function toDraft(raw: unknown): DraftRecipe | NoRecipe {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    throw new DraftValidationError("Gemini output did not match the recipe schema (not an object)");
-  }
-  const r = raw as Record<string, unknown>;
-  if (r.has_recipe === false) return { noRecipe: true };
+  const r = recipeObject(raw);
+  if (!r) throw new DraftValidationError("Gemini output did not match the recipe schema (not an object)");
+
+  const ingredients = listOf(r.ingredients, ingredientOf, L.ingredients);
+  const steps = listOf(pick(r, ["steps", "instructions", "method"]), stepOf, L.steps);
+  // Nothing to cook from: no recipe, whatever has_recipe says. Content wins over has_recipe: false.
+  if (ingredients.length === 0 && steps.length === 0) return { noRecipe: true };
 
   const title = textOf(r.title, L.title);
   if (!title) throw new DraftValidationError("Gemini output did not match the recipe schema (title)");
-  const ingredients = listOf(r.ingredients, ingredientOf, L.ingredients);
-  const steps = listOf(r.steps, stepOf, L.steps);
-  // Nothing to cook from: the same as a caption without a recipe.
-  if (ingredients.length === 0 && steps.length === 0) return { noRecipe: true };
 
   const cuisineText = textOf(r.cuisine, 100);
   const servings = Math.round(numberOf(r.base_servings) ?? 4);

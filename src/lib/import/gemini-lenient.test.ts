@@ -106,3 +106,48 @@ describe("parseCaption keeps usable drafts", () => {
     expect((err as Error).message).toContain("title");
   });
 });
+
+describe("parseCaption accepts other reply shapes", () => {
+  it("reads ingredients given as plain lines", async () => {
+    const d = await draft({ ...BASE, ingredients: ["200 g paneer", "2 tbsp yoghurt", "  "] });
+    expect(d.ingredients).toEqual([
+      { qty: null, unit: null, item: "200 g paneer", note: null },
+      { qty: null, unit: null, item: "2 tbsp yoghurt", note: null },
+    ]);
+  });
+
+  it("reads common other field names (name, quantity, amount, instruction)", async () => {
+    const d = await draft({
+      ...BASE,
+      ingredients: [
+        { name: "paneer", quantity: 200, unit: "g" },
+        { ingredient: "salt", amount: "to taste" },
+      ],
+      steps: [{ instruction: "Marinate." }, { step: "Air fry." }, { description: "Serve." }],
+    });
+    expect(d.ingredients).toEqual([
+      { qty: 200, unit: "g", item: "paneer", note: null },
+      { qty: null, unit: null, item: "salt", note: "to taste" },
+    ]);
+    expect(d.steps.map((s) => s.text)).toEqual(["Marinate.", "Air fry.", "Serve."]);
+  });
+
+  it("reads other list names (instructions, method)", async () => {
+    const { steps: _s, ...noSteps } = BASE;
+    expect((await draft({ ...noSteps, instructions: ["Mix.", "Bake."] })).steps).toHaveLength(2);
+    expect((await draft({ ...noSteps, method: "Mix everything and bake." })).steps).toEqual([
+      { text: "Mix everything and bake." },
+    ]);
+  });
+
+  it("unwraps a reply nested under recipe or sent as a one-item list", async () => {
+    expect((await draft({ recipe: BASE })).title).toBe("Paneer Tikka");
+    expect((await draft([BASE])).title).toBe("Paneer Tikka");
+  });
+
+  it("trusts the content over has_recipe: false when a recipe is clearly there", async () => {
+    expect((await draft({ ...BASE, has_recipe: false })).ingredients).toHaveLength(2);
+    // Title alone is not a recipe.
+    await expect(parse({ has_recipe: false, title: "Happy Diwali" })).resolves.toEqual({ noRecipe: true });
+  });
+});
