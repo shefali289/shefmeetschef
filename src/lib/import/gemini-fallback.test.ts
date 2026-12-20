@@ -134,8 +134,40 @@ describe("geminiGenerate", () => {
     }
   });
 
-  it("does not fall back on server errors", async () => {
-    const { f, calls } = fakeGemini(() => err(503, "overloaded"));
+  it.each([500, 502, 503, 504])("moves to the next model on %i (model busy or down)", async (code) => {
+    const { f, calls } = fakeGemini((m) => (m === GEMINI_FALLBACK_MODELS[0] ? err(code, "overloaded") : [200, OK]));
+    const res = await gen(f);
+    expect(res.ok).toBe(true);
+    expect(calls.map((c) => c.model)).toEqual([GEMINI_FALLBACK_MODELS[0], GEMINI_FALLBACK_MODELS[1]]);
+  });
+
+  it("throws Google's message when every model is busy", async () => {
+    const { f, calls } = fakeGemini(() => err(503, "The model is overloaded"));
+    const e = (await gen(f).catch((x: unknown) => x)) as GeminiError;
+    expect(e.status).toBe(503);
+    expect(e.message).toContain("overloaded");
+    expect(new Set(calls.map((c) => c.model)).size).toBe(GEMINI_FALLBACK_MODELS.length);
+  });
+
+  it("throws a rate limit on the next model after a busy one", async () => {
+    const { f, calls } = fakeGemini((m) => (m === GEMINI_FALLBACK_MODELS[0] ? err(503, "busy") : err(429, "quota")));
+    const e = (await gen(f).catch((x: unknown) => x)) as GeminiError;
+    expect(e.status).toBe(429);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("forgets a remembered model that is busy", async () => {
+    const ok = fakeGemini((m) => (m === GEMINI_DEFAULT_MODEL ? err(404, "gone") : [200, OK]));
+    await gen(ok.f); // remembers the second model
+    const busy = fakeGemini((m) => (m === GEMINI_FALLBACK_MODELS[1] ? err(503, "busy") : err(404, "gone")));
+    await gen(busy.f).catch(() => {});
+    const next = fakeGemini(() => [200, OK]);
+    await gen(next.f);
+    expect(next.calls[0].model).toBe(GEMINI_DEFAULT_MODEL);
+  });
+
+  it("still stops at once on a rate limit (429)", async () => {
+    const { f, calls } = fakeGemini(() => err(429, "quota"));
     await gen(f).catch(() => {});
     expect(calls).toHaveLength(1);
   });
