@@ -105,6 +105,19 @@ describe("geminiGenerate", () => {
     expect(new Set(calls.map((c) => c.model)).size).toBe(GEMINI_FALLBACK_MODELS.length);
   });
 
+  it("tries minimal, then low, then no thinking setting on 400 before changing model", async () => {
+    const { f, calls } = fakeGemini((_m, body) => {
+      const t = body.generationConfig.thinkingConfig as { thinkingLevel?: string } | undefined;
+      return t?.thinkingLevel === "minimal" ? err(400, "minimal not supported") : [200, OK];
+    });
+    const res = await gen(f);
+    expect(res.ok).toBe(true);
+    expect(calls.map((c) => c.body.generationConfig.thinkingConfig)).toEqual([
+      { thinkingLevel: "minimal" },
+      { thinkingLevel: "low" },
+    ]);
+  });
+
   it("stops at once on a bad API key or an unsupported region", async () => {
     for (const [status, reason] of [
       ["INVALID_ARGUMENT", "API_KEY_INVALID"],

@@ -2,16 +2,19 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
 
-import { GeminiError, geminiRequestError, parseCaption, thinkingConfigFor } from "./gemini-parser";
+import { GeminiError, geminiRequestError, parseCaption, thinkingConfigFor, thinkingLadderFor } from "./gemini-parser";
 
 describe("thinkingConfigFor", () => {
   it("asks each model family for the least thinking it allows", () => {
     expect(thinkingConfigFor("gemini-2.5-flash")).toEqual({ thinkingBudget: 0 });
     expect(thinkingConfigFor("gemini-2.5-flash-lite")).toEqual({ thinkingBudget: 0 });
-    expect(thinkingConfigFor("gemini-flash-latest")).toEqual({ thinkingLevel: "low" });
-    expect(thinkingConfigFor("gemini-flash-lite-latest")).toEqual({ thinkingLevel: "low" });
-    expect(thinkingConfigFor("gemini-3-flash")).toEqual({ thinkingLevel: "low" });
-    expect(thinkingConfigFor("gemini-3.5-flash-lite")).toEqual({ thinkingLevel: "low" });
+    expect(thinkingConfigFor("gemini-flash-latest")).toEqual({ thinkingLevel: "minimal" });
+    expect(thinkingConfigFor("gemini-flash-lite-latest")).toEqual({ thinkingLevel: "minimal" });
+    expect(thinkingConfigFor("gemini-3-flash")).toEqual({ thinkingLevel: "minimal" });
+    expect(thinkingConfigFor("gemini-3.5-flash-lite")).toEqual({ thinkingLevel: "minimal" });
+    // Pro models only allow low or high.
+    expect(thinkingConfigFor("gemini-3-pro")).toEqual({ thinkingLevel: "low" });
+    expect(thinkingConfigFor("gemini-pro-latest")).toEqual({ thinkingLevel: "low" });
     expect(thinkingConfigFor("gemini-2.0-flash")).toBeUndefined();
   });
 
@@ -21,7 +24,20 @@ describe("thinkingConfigFor", () => {
       () => {},
     );
     const body = JSON.parse(String(f.mock.calls[0][1]?.body));
-    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "low" });
+    expect(body.generationConfig.thinkingConfig).toEqual({ thinkingLevel: "minimal" });
+  });
+});
+
+describe("thinkingLadderFor", () => {
+  it("steps down to a setting the model accepts, ending with none", () => {
+    expect(thinkingLadderFor("gemini-flash-lite-latest")).toEqual([
+      { thinkingLevel: "minimal" },
+      { thinkingLevel: "low" },
+      undefined,
+    ]);
+    expect(thinkingLadderFor("gemini-2.5-flash")).toEqual([{ thinkingBudget: 0 }, undefined]);
+    expect(thinkingLadderFor("gemini-3-pro")).toEqual([{ thinkingLevel: "low" }, undefined]);
+    expect(thinkingLadderFor("gemini-2.0-flash")).toEqual([undefined]);
   });
 });
 

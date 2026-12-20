@@ -42,7 +42,7 @@ function deps(over: Partial<ImportDeps> = {}) {
 
 describe("runImport time budget", () => {
   it("keeps the default budget well inside Netlify's 30 second limit", () => {
-    expect(IMPORT_TIME_BUDGET_MS).toBeLessThanOrEqual(12_000);
+    expect(IMPORT_TIME_BUDGET_MS).toBeLessThanOrEqual(8_000);
   });
 
   it("starts no new parse once the budget is spent and counts the rest as remaining", async () => {
@@ -86,8 +86,9 @@ describe("runImport time budget", () => {
 });
 
 describe("Gemini caption timeout", () => {
-  it("is short enough that budget plus one call stays under 25 seconds", async () => {
+  it("gives one call at least 16 seconds while budget plus one call stays under 25 seconds", async () => {
     const { GEMINI_PARSE_TIMEOUT_MS } = await import("./gemini-parser");
+    expect(GEMINI_PARSE_TIMEOUT_MS).toBeGreaterThanOrEqual(16_000);
     expect(IMPORT_TIME_BUDGET_MS + GEMINI_PARSE_TIMEOUT_MS).toBeLessThanOrEqual(25_000);
   });
 });
