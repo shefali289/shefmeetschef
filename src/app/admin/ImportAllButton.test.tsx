@@ -68,4 +68,16 @@ describe("ImportAllButton", () => {
     await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/stopped/i));
     expect(screen.getByRole("button", { name: "Import all" })).toBeEnabled();
   });
+
+  it("sends the posts that failed so far, so the next batch moves past them", async () => {
+    const action = vi
+      .fn<(tryLast: string[]) => Promise<ImportBatchResult>>()
+      .mockResolvedValueOnce(batch({ imported: 0, failed: 1, remaining: 5, failedKeys: ["instagram:9"] }))
+      .mockResolvedValueOnce(batch({ imported: 1, remaining: 0 }));
+    render(<ImportAllButton action={action} />);
+    fireEvent.click(screen.getByRole("button", { name: "Import all" }));
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/All done/));
+    expect(action.mock.calls[0][0]).toEqual([]);
+    expect(action.mock.calls[1][0]).toEqual(["instagram:9"]);
+  });
 });

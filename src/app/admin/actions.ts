@@ -16,7 +16,7 @@ import { serverOptions } from "@/lib/monitoring/sentry-options";
 import { fetchInstagramMedia } from "@/lib/import/instagram";
 import { getInstagramAccessToken } from "@/lib/cron/instagram-token-store";
 import { importStore, INSTAGRAM_IMPORT_LIMIT } from "@/lib/import/import-store";
-import { runImport } from "@/lib/import/run-import";
+import { importKey, parseImportKeys, runImport } from "@/lib/import/run-import";
 import { fetchYouTubeUploads } from "@/lib/import/youtube";
 import { supabaseConfig } from "@/lib/supabase/config";
 import type { ImportBatchResult } from "./ImportAllButton";
@@ -41,7 +41,7 @@ async function adminClientOr(returnTo: string): Promise<SupabaseClient> {
 }
 
 /** One import run with the admin's client (RLS applies); never throws. Saves the result cookie. */
-async function runAdminImport(supabase: SupabaseClient): Promise<LastImportInput> {
+async function runAdminImport(supabase: SupabaseClient, tryLast: string[] = []): Promise<LastImportInput> {
   const at = new Date().toISOString();
   let result: LastImportInput;
   try {
@@ -69,6 +69,7 @@ async function runAdminImport(supabase: SupabaseClient): Promise<LastImportInput
           : undefined,
       parseCaption: (caption) => parseCaption(caption, { apiKey: geminiKey, fetch: geminiFetch }),
       ...importStore(supabase),
+      tryLast,
     });
     result = { at, ...summary };
   } catch (e) {
@@ -95,15 +96,17 @@ export async function importNow(): Promise<void> {
 
 /**
  * One batch for the /admin "Import all" button, which calls it until nothing is waiting. Admins
- * only, checked first. Returns counts only (no post ids or URLs).
+ * only, checked first. Returns counts and the keys of failed posts ("instagram:<id>"), which the
+ * button sends back as tryLast so later batches parse them after the others.
  */
-export async function importBatch(): Promise<ImportBatchResult> {
+export async function importBatch(tryLast?: unknown): Promise<ImportBatchResult> {
   const supabase = await adminClientOr("/admin");
-  const r = await runAdminImport(supabase);
+  const r = await runAdminImport(supabase, parseImportKeys(tryLast));
   return {
     imported: r.imported,
     noRecipe: r.noRecipe.length,
     failed: r.failed.length,
+    failedKeys: r.failed.map(importKey),
     remaining: r.remaining ?? 0,
     ...(r.error ? { error: r.error } : {}),
   };

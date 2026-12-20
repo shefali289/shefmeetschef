@@ -52,6 +52,8 @@ export interface ImportDeps {
   timeBudgetMs?: number;
   /** Clock in ms, for tests. */
   now?: () => number;
+  /** importKey()s of posts that failed earlier in this Import all: parsed after the others. */
+  tryLast?: string[];
 }
 
 export interface ImportRef {
@@ -109,6 +111,19 @@ function fromYouTube(p: YouTubePost): Candidate {
   };
 }
 
+/** "instagram:<id>" or "youtube:<id>": names one post across Import all batches. */
+export function importKey(ref: { source: ImportSource; id: string }): string {
+  return `${ref.source}:${ref.id}`;
+}
+
+const IMPORT_KEY = /^(instagram|youtube):[A-Za-z0-9_-]{1,64}$/;
+
+/** Keeps only well-formed import keys from untrusted input, at most 200. */
+export function parseImportKeys(input: unknown): string[] {
+  if (!Array.isArray(input)) return [];
+  return input.filter((k): k is string => typeof k === "string" && IMPORT_KEY.test(k)).slice(0, 200);
+}
+
 function message(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
@@ -156,6 +171,14 @@ export async function runImport(deps: ImportDeps): Promise<ImportSummary> {
   ]) {
     if (known[c.ref.source].has(c.ref.id)) summary.skipped++;
     else candidates.push(c);
+  }
+
+  // Posts that already failed in this Import all go last, so one slow post never blocks the rest.
+  const tryLast = new Set(deps.tryLast ?? []);
+  if (tryLast.size) {
+    const later = candidates.filter((c) => tryLast.has(importKey(c.ref)));
+    const first = candidates.filter((c) => !tryLast.has(importKey(c.ref)));
+    candidates.splice(0, candidates.length, ...first, ...later);
   }
 
   const maxParses = Math.max(0, deps.maxParses ?? DEFAULT_MAX_PARSES);
