@@ -68,7 +68,7 @@ vi.mock("@/lib/cron/instagram-token-store", () => ({
   }),
   saveInstagramToken: vi.fn(),
 }));
-vi.mock("./actions", () => ({ importNow: vi.fn(), sendSentryTest: vi.fn() }));
+vi.mock("./actions", () => ({ importNow: vi.fn(), importBatch: vi.fn(), sendSentryTest: vi.fn() }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: vi.fn(), getAll: () => [], set: vi.fn(), delete: vi.fn() })),
   headers: vi.fn(async () => new Headers()),

@@ -19,6 +19,7 @@ import { importStore, INSTAGRAM_IMPORT_LIMIT } from "@/lib/import/import-store";
 import { runImport } from "@/lib/import/run-import";
 import { fetchYouTubeUploads } from "@/lib/import/youtube";
 import { supabaseConfig } from "@/lib/supabase/config";
+import type { ImportBatchResult } from "./ImportAllButton";
 import type { SentryTestState } from "./SentryTestButton";
 import { writeLastImportCookie, type LastImportInput } from "./last-import";
 
@@ -39,9 +40,8 @@ async function adminClientOr(returnTo: string): Promise<SupabaseClient> {
   }
 }
 
-/** Imports new Instagram and YouTube posts as drafts. Uses the admin's session, so RLS applies. */
-export async function importNow(): Promise<void> {
-  const supabase = await adminClientOr("/admin");
+/** One import run with the admin's client (RLS applies); never throws. Saves the result cookie. */
+async function runAdminImport(supabase: SupabaseClient): Promise<LastImportInput> {
   const at = new Date().toISOString();
   let result: LastImportInput;
   try {
@@ -84,6 +84,29 @@ export async function importNow(): Promise<void> {
 
   writeLastImportCookie(await cookies(), result);
   revalidateRecipes();
+  return result;
+}
+
+/** Imports new Instagram and YouTube posts as drafts. Uses the admin's session, so RLS applies. */
+export async function importNow(): Promise<void> {
+  const supabase = await adminClientOr("/admin");
+  await runAdminImport(supabase);
+}
+
+/**
+ * One batch for the /admin "Import all" button, which calls it until nothing is waiting. Admins
+ * only, checked first. Returns counts only (no post ids or URLs).
+ */
+export async function importBatch(): Promise<ImportBatchResult> {
+  const supabase = await adminClientOr("/admin");
+  const r = await runAdminImport(supabase);
+  return {
+    imported: r.imported,
+    noRecipe: r.noRecipe.length,
+    failed: r.failed.length,
+    remaining: r.remaining ?? 0,
+    ...(r.error ? { error: r.error } : {}),
+  };
 }
 
 /**

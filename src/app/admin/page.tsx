@@ -6,7 +6,8 @@ import { nzToday } from "@/lib/challenges/dates";
 import { geminiDailyBudget } from "@/lib/monitoring/gemini-budget";
 import { geminiCountingEnabled } from "@/lib/monitoring/gemini-usage";
 import { countWaitingRemixes } from "@/lib/moderation/queue";
-import { importNow, sendSentryTest } from "./actions";
+import { importBatch, importNow, sendSentryTest } from "./actions";
+import ImportAllButton from "./ImportAllButton";
 import { JobStatusSection, loadJobStatus } from "./job-status";
 import { readLastImportCookie, type LastImport } from "./last-import";
 import SentryTestButton from "./SentryTestButton";
@@ -159,6 +160,7 @@ export default async function AdminPage({
             Import now
           </button>
         </form>
+        <ImportAllButton action={importBatch} />
         <LastImportSummary last={last} />
       </section>
 
