@@ -10,6 +10,8 @@ export interface ImportBatchResult {
   failed: number;
   /** New posts still waiting after this batch. */
   remaining: number;
+  /** Posts that failed in this batch ("instagram:<id>"), sent back so later batches try them last. */
+  failedKeys?: string[];
   error?: string;
 }
 
@@ -24,7 +26,11 @@ function summary(t: Totals): string {
   return `${t.imported} imported, ${t.noRecipe} with no recipe, ${t.failed} failed`;
 }
 
-export default function ImportAllButton({ action }: { action: () => Promise<ImportBatchResult> }) {
+export default function ImportAllButton({
+  action,
+}: {
+  action: (tryLast: string[]) => Promise<ImportBatchResult>;
+}) {
   const [running, setRunning] = useState(false);
   const [message, setMessage] = useState("");
   const stopRef = useRef(false);
@@ -34,11 +40,13 @@ export default function ImportAllButton({ action }: { action: () => Promise<Impo
     setRunning(true);
     const t: Totals = { imported: 0, noRecipe: 0, failed: 0, remaining: null };
     let stalled = 0;
+    const failedKeys = new Set<string>();
     let end = "";
     setMessage("Importing… keep this page open.");
     try {
       for (let i = 0; i < MAX_BATCHES; i++) {
-        const r = await action();
+        const r = await action([...failedKeys]);
+        for (const k of r.failedKeys ?? []) failedKeys.add(k);
         t.imported += r.imported;
         t.noRecipe += r.noRecipe;
         t.failed += r.failed;
