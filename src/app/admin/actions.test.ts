@@ -105,6 +105,7 @@ const updateDraft = actions.updateDraft as unknown as (
   fd: FormData,
 ) => Promise<DraftFormState>;
 const importNow = actions.importNow as unknown as () => Promise<unknown>;
+const importBatch = (actions as unknown as { importBatch: () => Promise<unknown> }).importBatch;
 
 const ID = "11111111-1111-4111-8111-111111111111";
 const ADMIN = { id: "a0000000-0000-4000-8000-000000000001", email: "shef@example.com" };
@@ -208,6 +209,13 @@ describe("admin server actions: auth", () => {
   it("importNow rejects non-admin before any DB call", async () => {
     signInAs("user");
     await expectRejectedBeforeDb(importNow());
+  });
+
+  it("importBatch (Import all) rejects anon and non-admin before any DB call", async () => {
+    signInAs("anon");
+    await expectRejectedBeforeDb(importBatch());
+    signInAs("user");
+    await expectRejectedBeforeDb(importBatch());
   });
 
   it("updateDraft rejects anon before any DB call", async () => {

@@ -38,7 +38,7 @@ vi.mock("@/lib/supabase/service-client", () => ({
   createServiceClient: vi.fn(() => null),
   serviceRoleConfigured: vi.fn(() => false),
 }));
-vi.mock("./actions", () => ({ importNow: vi.fn(), sendSentryTest: vi.fn(async () => "sent") }));
+vi.mock("./actions", () => ({ importNow: vi.fn(), importBatch: vi.fn(), sendSentryTest: vi.fn(async () => "sent") }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: vi.fn(), getAll: () => [], set: vi.fn(), delete: vi.fn() })),
   headers: vi.fn(async () => new Headers()),

@@ -27,7 +27,7 @@ vi.mock("@/lib/moderation/queue", () => ({
   loadBannedUsers: vi.fn(async () => []),
 }));
 const { sendSentryTest } = vi.hoisted(() => ({ sendSentryTest: vi.fn(async () => {}) }));
-vi.mock("./actions", () => ({ importNow: vi.fn(), sendSentryTest }));
+vi.mock("./actions", () => ({ importNow: vi.fn(), importBatch: vi.fn(), sendSentryTest }));
 vi.mock("next/headers", () => ({
   cookies: vi.fn(async () => ({ get: vi.fn(), getAll: () => [], set: vi.fn(), delete: vi.fn() })),
   headers: vi.fn(async () => new Headers()),
