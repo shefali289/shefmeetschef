@@ -12,7 +12,7 @@ function reply(output: unknown) {
 
 async function systemPrompt(): Promise<string> {
   const f = vi.fn(async (_u: RequestInfo | URL, _i?: RequestInit) => reply({ has_recipe: false }));
-  await parseCaption("Ingredients: 1 cup rice", { apiKey: "k", fetch: f as unknown as typeof fetch });
+  await parseCaption("Lunch today!", { apiKey: "k", fetch: f as unknown as typeof fetch });
   const body = JSON.parse(String(f.mock.calls[0][1]?.body));
   return body.systemInstruction.parts.map((p: { text: string }) => p.text).join("\n");
 }
