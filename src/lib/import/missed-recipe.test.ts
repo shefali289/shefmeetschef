@@ -57,12 +57,14 @@ describe("captionLooksLikeRecipe", () => {
 });
 
 describe("parseCaption second look", () => {
-  it("asks the stronger model again when the fast one says no recipe to a recipe caption", async () => {
+  it("asks the fast model again, with a note, when the fast one says no recipe to a recipe caption", async () => {
     const { f, calls } = fake([{ has_recipe: false }, RECIPE]);
     const draft = await parseCaption(PANEER_CHIPS_CAPTION, { apiKey: "k", fetch: f });
     expect("noRecipe" in draft).toBe(false);
     expect(calls).toHaveLength(2);
-    expect(calls[1].model).toBe("gemini-flash-latest");
+    // The fast model again, with the note: the slow gemini-flash-latest timed out live.
+    expect(calls[1].model).toBe(calls[0].model);
+    expect(calls[1].model).not.toBe("gemini-flash-latest");
     const second = calls[1].body.systemInstruction.parts.map((p) => p.text).join("\n");
     expect(second).toMatch(/does contain a recipe|has a recipe/i);
   });

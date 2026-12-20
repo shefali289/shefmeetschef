@@ -23,3 +23,9 @@ the same layout were. So the fast Lite model is inconsistent, not the prompt alo
   a "Recipe:" or "Method:" heading.
 
 Tests: `src/lib/import/missed-recipe.test.ts`.
+
+## Follow-up: keep the second look fast
+
+Live, posts timed out ("The operation was aborted due to timeout") after the second look moved to
+`gemini-flash-latest`, the slow model that timed out before. The second look now uses the same
+fast models as the first, with the note that the caption holds a recipe.
